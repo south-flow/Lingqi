@@ -105,7 +105,8 @@ data class TrackingFrameResult(
     val polygonNorm: List<Pair<Float, Float>> = emptyList(),
     val imageWidth: Int = 0,
     val imageHeight: Int = 0,
-    val groundingSource: String = ""
+    val groundingSource: String = "",
+    val errorCode: String = ""
 )
 
 data class CameraObservation(

@@ -394,7 +394,7 @@ fun RealtimeModeScreen(
                             bbox = bbox,
                             ragContext = ragContext
                         )
-                    } else null
+                    } else techRouteService.ragAnswer(question, manualId)
                     regionAnswer ?: askManualAiByApi(
                         question = "$question\n\n实时上下文：$contextSummary",
                         currentFunctions = functions,
@@ -465,9 +465,11 @@ fun RealtimeModeScreen(
                             scope = scope,
                             onStatus = { status -> trackingStatus = status },
                             onFrameResult = { frame ->
-                                activeTrackingFrame = frame
+                                activeTrackingFrame = frame.takeIf { it.errorCode.isBlank() && it.confidence > 0.0 && it.areaRatio > 0.0 }
                                 val activeCtrlName = selectedControl?.control ?: targetControl.control
-                                trackingStatus = "SAM2.1追踪：${activeCtrlName} · 置信度${"%.2f".format(frame.confidence)} (${frame.groundingSource})"
+                                trackingStatus = if (activeTrackingFrame == null) "未找到有效目标，请点击实际控件重新定位"
+                                    else if (frame.groundingSource == "spatial_salience") "候选区域（尚未确认控件身份），请点击实际控件"
+                                    else "SAM2.1追踪：${activeCtrlName} · 置信度${"%.2f".format(frame.confidence)} (${frame.groundingSource})"
                             }
                         )
                         realtimeSession?.stop()

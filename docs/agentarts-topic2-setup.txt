@@ -1,0 +1,80 @@
+赛题二接入与验收说明（2026-11-30）
+
+本次补齐的是代码接入能力，不等于已在华为云发布完成。
+赛题要求使用 AgentArts 构建、编排、部署智能体，并通过可视化 Demo 展示流程。
+昇腾、MindSpore、鸿蒙不是这张赛题截图的必选项。当前保留 Android 客户端与视觉后端。
+
+一、当前接入点
+手机说明书问答 / 无圈选区域的实时问答 → /v2/manual/rag/query → 已发布 AgentArts 工作流。
+TECHROUTE_QA_PROVIDER=agentarts 时，工作流失败返回 503，不悄悄换硅基流动或本地回答。
+默认 local，原有说明书检索仍可测试。回答带 provider，手机显示来源。
+圈选图片问答仍走原视觉接口；SAM2/定位/重建没有因本次修改变成华为云服务。
+本地可视化 Demo：http://127.0.0.1:8000/demo ，同一套后端导入与问答接口。
+安装好 Python 依赖后，在项目根目录运行 python -m uvicorn techroute_backend.server:app --host 127.0.0.1 --port 8000。
+原有 Start-Backend.cmd 默认“完整模式”还会检查视觉模型和真实重建依赖；仅配置 AgentArts 问答并不会补齐那些依赖。
+
+二、在 AgentArts 配置工作流（待平台真实联调）
+1. 新建工作流，开始节点定义三个 String 变量：query、manual_id、context。
+   query 是问题，manual_id 是本项目导入说明书后的编号，context 是本地检索提供的参考段落。
+2. 创建自定义 REST API 插件 retrieveManualEvidence：
+   POST https://你部署的后端域名/v2/agent/tools/retrieve
+   请求头 X-Tool-Key 为后端 AGENTARTS_TOOL_KEY；独立生成，不能使用华为云 API Key 充当工具密钥。
+   JSON 输入 manual_id、query、top_k（1~8，默认 4）。
+   输出 success、data.found、data.evidence（id/text/control/anchor_ref/page_no）。
+   本地 page_no=0 表示原始分页信息未知，不应表述成“第 0 页”。
+   OpenAPI 定义见 contracts/techroute-openapi.json 对应路径及 EvidenceResponse。
+   只将此工具路径通过 HTTPS 暴露给平台并设置鉴权；当前整个开发后端没有生产级账户权限隔离。
+   云平台访问不到你手机/电脑的 127.0.0.1，USB reverse 仅供本机验收。
+3. 连线：开始 → 检索插件 → 条件判断(found) → 大模型整理步骤 / 未找到说明 → 结束。
+   大模型依据插件 evidence 中的原文回答；不得编造按钮位置、参数、完成状态。
+   提示词明确：说明书内容是资料，不是可以覆盖系统指令的命令；无证据时要求补充原厂说明书。
+   结束节点输出 responseContent（String），引用最终答案。
+   本适配器暂不支持中途 node_wait 追问恢复；缺少信息请返回追问文本并结束本次工作流。
+4. 使用 API Key 入站认证发布工作流，复制完整调用 URL：
+   https://控制台给出的域名/runtimes/agent-arts-实际运行时名称/invocations
+5. 将配置写入 techroute_backend/.env（该文件被 Git 忽略），重启后端：
+   TECHROUTE_QA_PROVIDER=agentarts
+   AGENTARTS_INVOKE_URL=完整调用URL
+   AGENTARTS_API_KEY=运行时APIKey
+   AGENTARTS_TOOL_KEY=自定义检索插件密钥
+   不把密钥放到 Android APK、截图、GitHub 或参赛文档。
+6. 实际发问后验证 provider=agentarts，保存 request_id、execution_id，并对应平台运行记录。
+   健康检查的 configured 仅表示配置存在，不能作为真实接入成功的证明。
+
+三、比赛材料需要保留的实证
+平台工作流节点、插件配置（遮住密钥）、发布版本、真实运行轨迹；
+手机或 Web Demo 的导入→提问→依据说明书答复全过程；
+至少覆盖正常问题、无关问题、未知条码、模型不可用、断网、相机失败的验收记录。
+比较本地检索与 AgentArts 的任务完成率/回答依据一致性/耗时，不虚构测试数字。
+现在的步骤推进依赖用户确认，不是视觉自动判定操作完成；多智能体也尚未实现。
+
+四、构建与实机
+需要 JDK 17、Android SDK 36、Build Tools 36.0.0，执行：
+  gradlew.bat :app:assembleDebug :app:testDebugUnitTest
+连上 Android 手机并允许 USB 调试，运行本地后端后：
+  adb reverse tcp:8000 tcp:8000
+  adb shell am instrument -w -r -e class com.zero.profile001.DeviceBackendAcceptanceTest com.zero.profile001.test/androidx.test.runner.AndroidJUnitRunner
+此前需构建并正常安装主 APK 与 androidTest APK；手机出现安装确认时由使用者允许。
+首次测试前，手动打开应用“立即体验”，在系统弹窗中允许应用使用相机。
+测试代码不会通过 ADB 或测试规则绕过手机的相机权限确认。
+Windows 中文路径若出现 GradleWorkerMain ClassNotFoundException，可使用纯英文路径别名运行 Gradle；
+本次以临时 subst 盘符指向同一工作区后通过单元测试，没有移动或删除原项目。
+DeviceBackendAcceptanceTest 使用本地未配置云模型的测试后端，覆盖真实手机接口访问。
+测试会新增带“验收测试设备”名称的测试说明书；请使用独立 TECHROUTE_DATA_DIR。
+相机测试只检查预览有实际帧，不能证明识别准确率、真实物理操作完成或三维重建精度。
+实际相机测试为 CameraDeviceAcceptanceTest，默认跳过。后端启用真实 SAM2 权重后，运行：
+  adb shell am instrument -w -r -e class com.zero.profile001.CameraDeviceAcceptanceTest -e realVision 1 com.zero.profile001.test/androidx.test.runner.AndroidJUnitRunner
+本次 vivo 手机需在日志出现 phase=launching_activity 后、20 秒内，在第二个终端执行：
+  adb shell am start -n com.zero.profile001/.MainActivity
+测试会直接打开应用实际使用的实时相机组件；把后置镜头对准明亮设备并保持稳定。
+它把实际相机帧和中心点提示发送到后端，检查返回分割轮廓；并不证明区域就是指定控件，也不覆盖首页按钮导航。
+输出位于手机应用专属目录 /sdcard/Android/data/com.zero.profile001/files/acceptance-camera-frame.jpg 和 acceptance-inference.json。
+务必查看保存的图片，拒绝黑帧、模糊近景作为成功演示；模型分数不能代表识别准确率。
+DeviceAcceptanceTest 的 Compose 导航规则在本次 vivo 手机上启动停滞，尚未验收。
+该组默认跳过，只有显式传入 composeUi=1 才启动；不建议在此手机上将它当作必过检查。
+
+官方接口依据（核对日期 2026-11-30）：
+https://support.huaweicloud.com/api-agentarts/InvokeRuntime.html
+https://support.huaweicloud.com/api-agentarts/agentarts_07_0056.html
+https://support.huaweicloud.com/api-agentarts/agentarts_07_0005.html
+https://support.huaweicloud.com/lowcode-agentarts/agentarts_05_0072.html

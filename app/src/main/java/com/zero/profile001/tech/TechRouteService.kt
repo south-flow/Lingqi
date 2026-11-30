@@ -97,8 +97,13 @@ class TechRouteService(
         val llmObj = obj.optJSONObject("llm")
         val configured = llmObj?.optBoolean("configured", false) ?: false
         val model = llmObj?.optString("model").orEmpty()
+        val agent = obj.optJSONObject("agentarts")
+        val qaStatus = if (agent?.optBoolean("selected") == true) {
+            if (agent.optBoolean("configured")) "AgentArts 已配置，实际接通以问答结果为准"
+            else "AgentArts 尚缺调用配置"
+        } else "问答使用本地检索或原有模型，未选择 AgentArts"
         return if (status == "ok") {
-            true to "连接正常（模型：${model.ifBlank { "默认" }}，云端密钥：${if (configured) "已配置" else "未配置，启用本地解析兜底"}）"
+            true to "连接正常。$qaStatus（视觉/原有模型：${model.ifBlank { "默认" }}，密钥：${if (configured) "已配置" else "未配置"}）"
         } else {
             false to "健康检查返回异常状态：$status"
         }
@@ -122,8 +127,16 @@ class TechRouteService(
             put("top_k", 4)
             put("use_rag", true)
         }
-        val resp = callTechRouteHttp("/v2/manual/rag/query", payload) ?: return null
-        return resp.optString("answer").ifBlank { null }
+        // A failed cloud workflow must not silently fall through to a different chatbot.
+        val resp = callTechRouteHttp("/v2/manual/rag/query", payload)
+            ?: return "说明书问答未完成，请检查后端或 AgentArts 工作流状态后重试。"
+        val answer = resp.optString("answer").ifBlank { return null }
+        val source = when (resp.optString("provider")) {
+            "agentarts" -> "华为云 AgentArts"
+            "external_llm" -> "外部大模型"
+            else -> "本地说明书检索"
+        }
+        return "$answer\n\n回答来源：$source"
     }
 
     suspend fun runThreeDModelingPipeline(

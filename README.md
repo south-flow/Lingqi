@@ -1,5 +1,9 @@
 # 灵启解物
 
+赛题二的新增接入、配置边界和实机复测方法见 [AgentArts 接入说明](docs/agentarts-topic2-setup.txt)。本地 `/demo` 可验证说明书导入与问答；只有配置并实际调用已发布工作流后，才能证明 AgentArts 云端接入成功。
+
+本轮修复、真机采集与模型调用的结果见 [赛题二验收记录](docs/topic2-review-2026-11-30.txt)，包含已验证项目、CPU 延迟及尚未验收的功能。
+
 本目录为 2026-11-30 与桌面原版核对后的整合修复版。改动、验证结果和剩余限制见 [整合验收记录](docs/merge-review-2026-11-30.txt)。未配置模型时可先执行 `python -m techroute_backend.smoke_test --in-process --protocol-only` 验证基础接口；这不代表模型精度已验收。
 
 用 Android 手机导入设备说明书、扫码查找设备、对准实物进行实时引导，或从多角度照片生成可旋转的稀疏点云。后端运行在 Windows 电脑上，手机通过 USB 调试连接。

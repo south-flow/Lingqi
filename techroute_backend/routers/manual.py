@@ -1,6 +1,5 @@
 """说明书路由：多源解析入库、中文 RAG 检索问答、扫码查说明书与兼容对话网关。"""
 
-import hashlib
 import math
 import os
 import re
@@ -20,6 +19,7 @@ from ..schemas import (
     ManualStructuredAnalyzeRequest,
 )
 from ..services import llm as llm_service
+from ..services import agentarts
 from ..services import state as runtime
 from ..services import storage as storage_service
 from ..services.api_response import error_response, success_response
@@ -332,7 +332,7 @@ def parse_manual_text_locally(
 
     # 若文本为空（如纯图像/视频但云端 VLM 不可用）或明确命中标准设备别名/条码，优先匹配标准库
     preset = _match_preset_manual(f"{barcode} {display_name}")
-    if preset and not text:
+    if preset and not text and os.environ.get("TECHROUTE_ENABLE_DEMO_MANUALS") == "1":
         controls = [dict(c) for c in preset["controls"]]
         return {"device_name": preset["device_name"], "controls": controls, "page_count": len(controls), "fallback_mode": "preset_library"}
 
@@ -367,7 +367,7 @@ def parse_manual_text_locally(
             if not ctrl_name:
                 m2 = re.match(r"^(?:\d+[.、]|[一二三四五六七八九十]+[、.]|【([^】]+)】)\s*(.+)$", ln)
                 ctrl_name = (m2.group(1) or m2.group(2))[:12] if m2 else ln[:12]
-            ctrl_name = re.sub(r"^(?:本|该|按|按下|点击|旋转|使用|先|设备有|以及|或|与|和)", "", ctrl_name).strip()
+            ctrl_name = re.sub(r"^(?:按下|点击|旋转|使用|设备有|以及|本|该|按|先|或|与|和)", "", ctrl_name).strip()
             if len(ctrl_name) < 2 or ctrl_name in seen_names:
                 continue
             seen_names.add(ctrl_name)
@@ -375,6 +375,8 @@ def parse_manual_text_locally(
             # 收集相邻 1~2 句作为步骤和说明
             steps = [ln]
             for next_i in range(line_idx + 1, min(len(lines), line_idx + 3)):
+                if any(other_idx == next_i for other_idx, _ in candidates):
+                    break  # Do not turn the next control's instructions into this control's steps.
                 nxt = lines[next_i]
                 if len(nxt) > 4 and nxt not in steps:
                     steps.append(nxt)
@@ -390,7 +392,7 @@ def parse_manual_text_locally(
                     "description": ln,
                     "spatial_description": f"位于{detected_device}操作面板，对应“{ctrl_name}”标识区域。",
                     "anchor_ref": f"anchor_{len(controls) + 1}",
-                    "page_no": 1 + (line_idx // 4),
+                    "page_no": 0,  # Flat text has no preserved PDF page boundaries.
                     "confidence": 0.85,
                 }
             )
@@ -400,7 +402,7 @@ def parse_manual_text_locally(
         # 如果抽取到的控件不足，但整句中可补充通用条目或命中预置设备
         if not controls:
             preset_hit = _match_preset_manual(hint_bundle)
-            if preset_hit:
+            if preset_hit and os.environ.get("TECHROUTE_ENABLE_DEMO_MANUALS") == "1":
                 return {
                     "device_name": preset_hit["device_name"],
                     "controls": [dict(c) for c in preset_hit["controls"]],
@@ -415,14 +417,14 @@ def parse_manual_text_locally(
                     "description": text[:200],
                     "spatial_description": f"位于{detected_device}主控制界面区域。",
                     "anchor_ref": "anchor_1",
-                    "page_no": 1,
+                    "page_no": 0,
                     "confidence": 0.78,
                 }
             )
         return {
             "device_name": detected_device,
             "controls": controls,
-            "page_count": max(1, (len(lines) + 3) // 4),
+            "page_count": 0,
             "fallback_mode": "local_text_parser",
         }
 
@@ -507,6 +509,8 @@ def analyze_manual_structured(request: ManualStructuredAnalyzeRequest):
         use_llm=True,
     )
     knowledge = build_manual_knowledge(ing)
+    if knowledge.get("fallback_mode") == "diagnostic_placeholder":
+        return error_response(503, "manual_not_parsed", "未解析到说明书内容，请导入文字 PDF 或配置视觉模型。")
     fallback = bool(knowledge.get("fallback_mode"))
     return success_response({"knowledge": knowledge, "fallback": fallback})
 
@@ -581,6 +585,8 @@ def v2_manual_ingest(request: ManualIngestRequest):
             knowledge = build_manual_knowledge(request)
             if os.environ.get("TECHROUTE_BACKEND_MODE") == "full" and request.use_llm and knowledge.get("fallback_mode"):
                 raise ValueError("视觉模型未解析出说明书内容。请检查模型服务，或上传文字清晰的说明书。")
+            if knowledge.get("fallback_mode") == "diagnostic_placeholder":
+                raise ValueError("未解析到说明书内容，请导入有文字层的 PDF 或配置视觉模型后重试。")
             _save_manual_bundle(
                 manual_id=manual_id,
                 display_name=request.display_name,
@@ -619,9 +625,9 @@ def v2_manual_knowledge(manual_id: str):
     return success_response({"manual_id": manual_id, "found": True, "knowledge": payload.get("knowledge", {}), "chunks": payload.get("chunks", [])})
 
 
-@router.post("/v2/manual/lookup_barcode", response_model=ApiSuccessResponse, responses={400: {"model": ApiErrorResponse}})
+@router.post("/v2/manual/lookup_barcode", response_model=ApiSuccessResponse, responses={400: {"model": ApiErrorResponse}, 404: {"model": ApiErrorResponse}})
 def v2_manual_lookup_barcode(request: BarcodeLookupRequest):
-    """扫码识别设备匹配电子说明书：先匹配历史已存库，再匹配标准演示设备库，未知码自动构建通用档案。"""
+    """查找已导入说明书；演示库仅在显式启用时使用，未知条码不编造操作步骤。"""
     raw_value = (request.raw_value or "").strip()
     if not raw_value:
         return error_response(400, "barcode_empty", "raw_value is required.")
@@ -633,6 +639,10 @@ def v2_manual_lookup_barcode(request: BarcodeLookupRequest):
         if not isinstance(existing, dict):
             continue
         k = existing.get("knowledge", {})
+        if not isinstance(k, dict):
+            continue
+        if k.get("source") in {"barcode_auto_created", "preset_barcode_library"} and os.environ.get("TECHROUTE_ENABLE_DEMO_MANUALS") != "1":
+            continue
         saved_code = str(existing.get("barcode") or "").strip().lower()
         dev_name = str(k.get("device_name") or "").strip().lower()
         if (saved_code and saved_code == norm) or (dev_name and dev_name in norm):
@@ -647,7 +657,7 @@ def v2_manual_lookup_barcode(request: BarcodeLookupRequest):
 
     # 2) 匹配标准演示设备库
     preset = _match_preset_manual(f"{raw_value} {request.device_hint or ''}")
-    if preset is not None:
+    if preset is not None and os.environ.get("TECHROUTE_ENABLE_DEMO_MANUALS") == "1":
         manual_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"techroute.preset.{preset['key']}"))
         knowledge = {
             "device_name": preset["device_name"],
@@ -665,55 +675,11 @@ def v2_manual_lookup_barcode(request: BarcodeLookupRequest):
             }
         )
 
-    # 3) 未知条码/URL 提取型号标签生成可扩展设备说明书
-    tail = raw_value.rstrip("/").split("/")[-1].split("?")[0].strip()
-    model_hint = request.device_hint or (tail[:24] if tail and len(tail) <= 24 else f"扫码设备-{hashlib.md5(raw_value.encode()).hexdigest()[:6].upper()}")
-    manual_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"techroute.barcode.{raw_value}"))
-    knowledge = {
-        "device_name": model_hint,
-        "controls": [
-            {
-                "module": "快速建档",
-                "control": "扫码识别信息与基础电源",
-                "steps": [
-                    f"已识别设备码：{raw_value}。",
-                    "若您手头有该设备的纸质/PDF说明书，点击主页“说明书解析”可继续拍照或上传补充精细按键步骤。",
-                ],
-                "description": f"由二维码/条码自动建档（原始码：{raw_value[:60]}）",
-                "spatial_description": "设备机身铭牌/操作面板区",
-                "anchor_ref": "anchor_scan_1",
-                "page_no": 1,
-                "confidence": 0.8,
-            },
-            {
-                "module": "基础指引",
-                "control": "电源与模式切换",
-                "steps": [
-                    "检查供电与电源连接指示灯是否正常亮起。",
-                    "长按或点按主电源/模式切换键进行基础启停测试。",
-                ],
-                "description": "通用智能设备安全上电自检与开关控制流程。",
-                "spatial_description": "设备面板电源标识按键区",
-                "anchor_ref": "anchor_scan_2",
-                "page_no": 1,
-                "confidence": 0.78,
-            },
-        ],
-        "page_count": 1,
-        "source": "barcode_auto_created",
-    }
-    saved = _save_manual_bundle(manual_id, model_hint, knowledge, extra={"barcode": raw_value})
-    return success_response(
-        {
-            "manual_id": manual_id,
-            "source": "barcode_auto_created",
-            "knowledge": knowledge,
-            "chunks": saved["chunks"],
-        }
-    )
+    # A code is an identifier, not evidence of controls or operating instructions.
+    return error_response(404, "manual_not_found", "未找到该设备说明书，请上传原厂说明书后再使用操作引导。")
 
 
-@router.post("/v2/manual/rag/query", response_model=ApiSuccessResponse, responses={400: {"model": ApiErrorResponse}, 404: {"model": ApiErrorResponse}})
+@router.post("/v2/manual/rag/query", response_model=ApiSuccessResponse, responses=ERROR_RESPONSES)
 def v2_manual_rag_query(payload: ManualRagQueryRequest):
     manual_id = str(payload.manual_id or "").strip()
     query = str(payload.query or "").strip()
@@ -724,9 +690,20 @@ def v2_manual_rag_query(payload: ManualRagQueryRequest):
     index = storage_service.load_json(index_path) if index_path else None
     if index is None:
         return error_response(404, "manual_index_not_found", "Manual QA index not found.", f"manual_id={manual_id}")
+    if (index.get("knowledge") or {}).get("source") in {"barcode_auto_created", "preset_barcode_library"} and os.environ.get("TECHROUTE_ENABLE_DEMO_MANUALS") != "1":
+        return error_response(400, "unverified_manual", "这份档案来自旧版演示数据，请重新导入真实说明书。")
     chunks = index.get("chunks", [])
     selected = search_chunks(chunks, query, top_k=max(1, top_k))
     context_text = "\n".join(f"- control={c.get('control','')} page={c.get('page_no',0)} text={c.get('text','')[:420]}" for c in selected)
+    citations = [{"chunk_id": c.get("id"), "control": c.get("control"), "page_no": c.get("page_no")} for c in selected]
+    if agentarts.enabled():
+        try:
+            result = agentarts.invoke(query, manual_id, context_text)
+        except agentarts.AgentArtsError as exc:
+            return error_response(503, str(exc), "AgentArts 调用未完成，请检查已发布工作流与后端配置。")
+        # These are supplied evidence, not a claim the model actually cited every item.
+        return success_response({**result, "citations": [], "evidence": citations,
+                                 "matched_control": "", "manual_id": manual_id})
     prompt = {
         "model": payload.model or llm_service.llm_model,
         "temperature": float(payload.temperature),
@@ -741,7 +718,8 @@ def v2_manual_rag_query(payload: ManualRagQueryRequest):
         answer = _build_local_rag_answer(query, selected)
     citations = [{"chunk_id": c.get("id"), "control": c.get("control"), "page_no": c.get("page_no")} for c in selected]
     matched_control = selected[0].get("control", "") if selected else ""
-    return success_response({"answer": answer.strip(), "citations": citations, "matched_control": matched_control, "manual_id": manual_id})
+    return success_response({"answer": answer.strip(), "citations": citations, "matched_control": matched_control, "manual_id": manual_id,
+                             "provider": "external_llm" if reply and llm_service.extract_text_from_response(reply) else "local_retrieval"})
 
 
 def _collect_image_data_urls(request: ManualIngestRequest) -> List[str]:

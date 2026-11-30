@@ -9,7 +9,9 @@ from .routers.manual import router as manual_router
 from .routers.reconstruction import router as reconstruction_router
 from .routers.localization import router as localization_router
 from .routers.realtime import router as realtime_router
+from .routers.agent import router as agent_router
 from .services import llm as llm_service
+from .services import agentarts
 from .services import model_runtime
 from .services import reconstruction_engine
 from .services import state as runtime_state
@@ -33,6 +35,7 @@ def create_app() -> FastAPI:
         return success_response({
             "status": "ok",
             "mode": mode,
+            "agentarts": agentarts.status(),
             "geometry_source": "colmap_sparse" if mode in {"full", "basic"} and reconstruction_engine.available() else "template",
             "device": str(model_runtime.device),
             "models": model_runtime.get_runtime_status(),
@@ -90,6 +93,7 @@ def create_app() -> FastAPI:
     app.include_router(reconstruction_router)
     app.include_router(localization_router)
     app.include_router(realtime_router)
+    app.include_router(agent_router)
     return app
 
 

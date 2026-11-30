@@ -109,6 +109,8 @@ def _process_frame(session: TrackingSession, payload: dict) -> dict:
     image = storage_service.decode_b64_to_pil(image_b64)
     w, h = image.size
     curr_gray = np.asarray(image.convert("L"), dtype=np.float32)
+    if float(curr_gray.max()) < 8.0:
+        raise ValueError("相机画面全黑或过暗，请等待预览就绪并对准明亮的设备。")
     extra_points = None
     relocalized = False
 

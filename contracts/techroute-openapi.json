@@ -509,7 +509,7 @@
           "manual"
         ],
         "summary": "V2 Manual Lookup Barcode",
-        "description": "扫码识别设备匹配电子说明书：先匹配历史已存库，再匹配标准演示设备库，未知码自动构建通用档案。",
+        "description": "查找已导入说明书；演示库仅在显式启用时使用，未知条码不编造操作步骤。",
         "operationId": "v2_manual_lookup_barcode_v2_manual_lookup_barcode_post",
         "requestBody": {
           "content": {
@@ -534,6 +534,16 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/json": {
                 "schema": {
@@ -595,6 +605,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1208,6 +1228,90 @@
           }
         }
       }
+    },
+    "/v2/agent/tools/retrieve": {
+      "post": {
+        "tags": [
+          "agentarts"
+        ],
+        "summary": "Retrieve Manual Evidence",
+        "description": "Retrieve factual manual passages; does not generate instructions or call the agent recursively.",
+        "operationId": "retrieveManualEvidence",
+        "parameters": [
+          {
+            "name": "x-tool-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Tool-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetrieveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1414,6 +1518,85 @@
           "controls"
         ],
         "title": "BuildAnchorsRequest"
+      },
+      "EvidenceData": {
+        "properties": {
+          "manual_id": {
+            "type": "string",
+            "title": "Manual Id"
+          },
+          "found": {
+            "type": "boolean",
+            "title": "Found"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "manual_id",
+          "found",
+          "evidence",
+          "source"
+        ],
+        "title": "EvidenceData"
+      },
+      "EvidenceItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "default": ""
+          },
+          "control": {
+            "type": "string",
+            "title": "Control",
+            "default": ""
+          },
+          "anchor_ref": {
+            "type": "string",
+            "title": "Anchor Ref",
+            "default": ""
+          },
+          "page_no": {
+            "type": "integer",
+            "title": "Page No",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "EvidenceItem"
+      },
+      "EvidenceResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/EvidenceData"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "EvidenceResponse"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1793,6 +1976,35 @@
           "bbox"
         ],
         "title": "RegionQaRequest"
+      },
+      "RetrieveRequest": {
+        "properties": {
+          "manual_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Manual Id"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "top_k": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "default": 4
+          }
+        },
+        "type": "object",
+        "required": [
+          "manual_id",
+          "query"
+        ],
+        "title": "RetrieveRequest"
       },
       "RuntimeConfigUpdateRequest": {
         "properties": {

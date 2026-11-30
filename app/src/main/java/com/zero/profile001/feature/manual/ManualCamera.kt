@@ -221,6 +221,21 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
+/** CameraX can return a non-null black bitmap before its first surface frame. */
+internal fun captureStreamingCameraFrame(view: PreviewView): Bitmap? {
+    if (view.previewStreamState.value != PreviewView.StreamState.STREAMING) return null
+    val bitmap = view.bitmap ?: return null
+    // Reject a blank surface (or a covered lens) instead of sending it as a target image.
+    var brightest = 0
+    for (y in 1..8) for (x in 1..8) {
+        val pixel = bitmap.getPixel((bitmap.width * x / 9).coerceAtMost(bitmap.width - 1),
+            (bitmap.height * y / 9).coerceAtMost(bitmap.height - 1))
+        brightest = maxOf(brightest, android.graphics.Color.red(pixel), android.graphics.Color.green(pixel), android.graphics.Color.blue(pixel))
+    }
+    if (brightest < 8) { bitmap.recycle(); return null }
+    return bitmap
+}
+
 @Composable
 fun RealtimeCameraPreview(
     modifier: Modifier = Modifier,
@@ -231,6 +246,7 @@ fun RealtimeCameraPreview(
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
     DisposableEffect(lifecycleOwner, previewView) {
@@ -262,7 +278,7 @@ fun RealtimeCameraPreview(
         factory = { previewView }
     )
     LaunchedEffect(previewView) {
-        onSnapshotProviderReady?.invoke { previewView.bitmap }
+        onSnapshotProviderReady?.invoke { captureStreamingCameraFrame(previewView) }
     }
 }
 

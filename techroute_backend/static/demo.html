@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>灵启 · 说明书智能体演示</title>
+<style>body{font:16px system-ui;max-width:850px;margin:40px auto;padding:0 20px;background:#f4f8f6;color:#16382a}textarea,input{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border:1px solid #afc5b9;border-radius:8px}button{background:#216b4b;color:white;border:0;padding:12px 20px;border-radius:8px;margin:8px 0}button:disabled{opacity:.5}pre{white-space:pre-wrap;word-break:break-word;background:white;padding:20px;border-radius:12px}small{color:#486456}</style>
+<h1>灵启 · 说明书智能体</h1><p id="status">正在检测后端…</p>
+<label>设备名称<input id="name" value="验收测试设备"></label>
+<label>说明书原文<textarea id="manual" rows="5">测试设备说明书：按下电源键开启设备。按下定时键调整预约时间。清洁前请断开电源。</textarea></label>
+<button id="ingest">导入说明书</button><p id="device"></p>
+<label>问题<input id="query" value="如何调整预约时间？"></label><button id="ask" disabled>提问</button>
+<pre id="answer">导入后可以提问。回答来源、参考证据与云端执行编号会显示在这里。</pre>
+<small>本页展示实际后端返回结果。未配置并发布 AgentArts 工作流时，仅能验证本地流程。</small>
+<script>
+const $=id=>document.getElementById(id);let manualId='';
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok||!j.success)throw Error(j.error?.message||'请求失败');return j.data}
+api('/healthy').then(d=>{$('status').textContent=d.agentarts?.selected?(d.agentarts.configured?'已选择 AgentArts；真实调用结果以提问回执为准':'已选择 AgentArts，尚缺调用配置'):'当前使用本地检索 / 原有模型，尚未接通 AgentArts'}).catch(e=>$('status').textContent=e.message);
+$('ingest').onclick=async()=>{$('ingest').disabled=true;$('ask').disabled=true;manualId='';try{const job=await api('/v2/manual/ingest',{display_name:$('name').value,pdf_text:$('manual').value,mime_type:'text/plain',use_llm:false});let done=false;for(let i=0;i<90;i++){await new Promise(r=>setTimeout(r,1000));const s=await api('/v2/tasks/'+job.task_id);if(s.status==='failed')throw Error(s.error||'解析失败');if(s.status==='succeeded'){manualId=s.result.manual_id;done=true;break}}if(!done)throw Error('解析超时，请重试');$('device').textContent='说明书已导入：'+manualId;$('ask').disabled=false}catch(e){$('device').textContent=e.message}finally{$('ingest').disabled=false}};
+$('ask').onclick=async()=>{$('ask').disabled=true;$('answer').textContent='正在回答…';try{const d=await api('/v2/manual/rag/query',{manual_id:manualId,query:$('query').value});$('answer').textContent=d.answer+'\n\n来源：'+d.provider+'\n'+(d.execution_id?'云端执行编号：'+d.execution_id+'\n':'')+'参考证据：\n'+JSON.stringify(d.evidence||d.citations, null,2)}catch(e){$('answer').textContent=e.message}finally{$('ask').disabled=false}};
+</script></html>

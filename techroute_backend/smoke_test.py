@@ -229,6 +229,7 @@ def main():
             "mime_type": "text/plain",
             "pdf_text": "电源键用于开关机。\n\n预约定时键用于设置定时煮饭时间，夏季预约不宜超过8小时。",
             "use_llm": False,
+            "barcode": "6922266400018",
             "max_pages": 2,
         },
     )

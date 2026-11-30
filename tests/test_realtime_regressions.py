@@ -49,6 +49,12 @@ class FakeSocket:
 
 
 class GeometryRegressionTests(unittest.TestCase):
+    def test_black_camera_frame_never_produces_confident_model_result(self):
+        with patch.object(realtime.storage_service, "decode_b64_to_pil", return_value=Image.new("RGB", (32, 32), "black")), \
+             patch.object(model_runtime, "sam2_segment_with_point", side_effect=AssertionError("must not infer on black startup frame")):
+            with self.assertRaisesRegex(ValueError, "相机画面"):
+                realtime._process_frame(session(), {"frame_id": 1, "image_b64": "black_fixture"})
+
     def test_empty_mask_has_no_invented_outline(self):
         result = model_runtime.extract_mask_geometry(np.zeros((20, 30)), (10, 15))
         self.assertEqual(result["area_ratio"], 0)
@@ -83,7 +89,7 @@ class GeometryRegressionTests(unittest.TestCase):
         current.last_point = (35, 35)
         mask = np.zeros((20, 20))
         mask[5:10, 5:10] = 1
-        with patch.object(realtime.storage_service, "decode_b64_to_pil", return_value=Image.new("RGB", (20, 20))), \
+        with patch.object(realtime.storage_service, "decode_b64_to_pil", return_value=Image.new("RGB", (20, 20), "white")), \
              patch.object(model_runtime, "ground_control_point", return_value=(7.0, 7.0, "cloud_vlm")) as ground, \
              patch.object(model_runtime, "sam2_segment_with_point", return_value=(mask, .9)):
             result = realtime._process_frame(current, {"frame_id": 5, "image_b64": "fixture"})
@@ -94,7 +100,7 @@ class GeometryRegressionTests(unittest.TestCase):
 
     def test_empty_frame_mask_reports_explicit_failure(self):
         current = session()
-        with patch.object(realtime.storage_service, "decode_b64_to_pil", return_value=Image.new("RGB", (20, 20))), \
+        with patch.object(realtime.storage_service, "decode_b64_to_pil", return_value=Image.new("RGB", (20, 20), "white")), \
              patch.object(model_runtime, "ground_control_point", return_value=(7.0, 7.0, "cloud_vlm")), \
              patch.object(model_runtime, "sam2_segment_with_point", return_value=(np.zeros((20, 20)), .9)):
             result = realtime._process_frame(current, {"frame_id": 6, "image_b64": "fixture"})

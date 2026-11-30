@@ -38,6 +38,9 @@ class RealtimeTrackingSession(
     private var socket: WebSocket? = null
     private var frameJob: Job? = null
     private val frameId = AtomicLong(0L)
+    private val backpressure = FrameBackpressure()
+    @Volatile private var currentControlName = ""
+    @Volatile private var connected = false
     private var lastAcceptedAnchor: UiAnchorState? = null
     private var lastAcceptedNormAnchor: Pair<Float, Float>? = null
     private var baselineAreaRatio: Double? = null
@@ -56,77 +59,93 @@ class RealtimeTrackingSession(
             .build()
         socket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                connected = true
                 onStatus("WebSocket 已连接")
                 lastStatusTs = System.currentTimeMillis()
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val obj = runCatching { JSONObject(text) }.getOrNull() ?: return
-                if (obj.optString("type") == "tracking_result") {
-                    lastFrameAckTs = System.currentTimeMillis()
-                    val imgW = obj.optInt("image_width", 0)
-                    val imgH = obj.optInt("image_height", 0)
-                    val cx = obj.optDouble("center_x", 0.0)
-                    val cy = obj.optDouble("center_y", 0.0)
-                    val normX = if (obj.has("center_norm_x")) {
-                        obj.optDouble("center_norm_x", 0.5).toFloat().coerceIn(0f, 1f)
-                    } else if (imgW > 0) {
-                        (cx / imgW.toDouble()).toFloat().coerceIn(0f, 1f)
-                    } else 0.5f
-                    val normY = if (obj.has("center_norm_y")) {
-                        obj.optDouble("center_norm_y", 0.5).toFloat().coerceIn(0f, 1f)
-                    } else if (imgH > 0) {
-                        (cy / imgH.toDouble()).toFloat().coerceIn(0f, 1f)
-                    } else 0.5f
-                    val bboxArr = obj.optJSONArray("bbox_norm")
-                    val bboxNorm = if (bboxArr != null && bboxArr.length() == 4) {
-                        List(4) { i -> bboxArr.optDouble(i, 0.0).toFloat().coerceIn(0f, 1f) }
-                    } else emptyList()
-                    val polyArr = obj.optJSONArray("polygon_norm")
-                    val polyNorm = buildList {
-                        if (polyArr != null) {
-                            for (i in 0 until polyArr.length()) {
-                                val pt = polyArr.optJSONArray(i) ?: continue
-                                if (pt.length() >= 2) {
-                                    add(
-                                        pt.optDouble(0, 0.0).toFloat().coerceIn(0f, 1f) to
-                                            pt.optDouble(1, 0.0).toFloat().coerceIn(0f, 1f)
-                                    )
+                scope.launch(Dispatchers.Main.immediate) {
+                    val obj = runCatching { JSONObject(text) }.getOrNull() ?: return@launch
+                    if (obj.optString("type") == "tracking_result") {
+                        backpressure.acknowledge(obj.optLong("frame_id"))
+                        if (currentControlName.isNotEmpty() && obj.optString("control") != currentControlName) return@launch
+                        lastFrameAckTs = System.currentTimeMillis()
+                        val imgW = obj.optInt("image_width", 0)
+                        val imgH = obj.optInt("image_height", 0)
+                        val cx = obj.optDouble("center_x", 0.0)
+                        val cy = obj.optDouble("center_y", 0.0)
+                        val normX = if (obj.has("center_norm_x")) {
+                            obj.optDouble("center_norm_x", 0.5).toFloat().coerceIn(0f, 1f)
+                        } else if (imgW > 0) {
+                            (cx / imgW.toDouble()).toFloat().coerceIn(0f, 1f)
+                        } else 0.5f
+                        val normY = if (obj.has("center_norm_y")) {
+                            obj.optDouble("center_norm_y", 0.5).toFloat().coerceIn(0f, 1f)
+                        } else if (imgH > 0) {
+                            (cy / imgH.toDouble()).toFloat().coerceIn(0f, 1f)
+                        } else 0.5f
+                        val bboxArr = obj.optJSONArray("bbox_norm")
+                        val bboxNorm = if (bboxArr != null && bboxArr.length() == 4) {
+                            List(4) { i -> bboxArr.optDouble(i, 0.0).toFloat().coerceIn(0f, 1f) }
+                        } else emptyList()
+                        val polyArr = obj.optJSONArray("polygon_norm")
+                        val polyNorm = buildList {
+                            if (polyArr != null) {
+                                for (i in 0 until polyArr.length()) {
+                                    val pt = polyArr.optJSONArray(i) ?: continue
+                                    if (pt.length() >= 2) {
+                                        add(
+                                            pt.optDouble(0, 0.0).toFloat().coerceIn(0f, 1f) to
+                                                pt.optDouble(1, 0.0).toFloat().coerceIn(0f, 1f)
+                                        )
+                                    }
                                 }
                             }
                         }
+                        val raw = TrackingFrameResult(
+                            frameId = obj.optLong("frame_id"),
+                            confidence = obj.optDouble("confidence", 0.0),
+                            centerX = cx,
+                            centerY = cy,
+                            areaRatio = obj.optDouble("area_ratio", 0.0),
+                            driftPixels = obj.optDouble("drift_pixels", 0.0),
+                            relocalized = obj.optBoolean("relocalized", false),
+                            centerNormX = normX,
+                            centerNormY = normY,
+                            bboxNorm = bboxNorm,
+                            polygonNorm = polyNorm,
+                            imageWidth = imgW,
+                            imageHeight = imgH,
+                            groundingSource = obj.optString("grounding_source", ""),
+                            errorCode = obj.optString("error_code", "")
+                        )
+                        val filtered = withAnchorSmoothing(raw)
+                        onFrameResult(filtered)
+                        maybeRelocalize(filtered)
+                    } else if (obj.optString("type") == "status") {
+                        lastStatusTs = System.currentTimeMillis()
+                        onStatus(obj.optString("message", "后端状态更新"))
                     }
-                    val raw = TrackingFrameResult(
-                        frameId = obj.optLong("frame_id"),
-                        confidence = obj.optDouble("confidence", 0.0),
-                        centerX = cx,
-                        centerY = cy,
-                        areaRatio = obj.optDouble("area_ratio", 0.0),
-                        driftPixels = obj.optDouble("drift_pixels", 0.0),
-                        relocalized = obj.optBoolean("relocalized", false),
-                        centerNormX = normX,
-                        centerNormY = normY,
-                        bboxNorm = bboxNorm,
-                        polygonNorm = polyNorm,
-                        imageWidth = imgW,
-                        imageHeight = imgH,
-                        groundingSource = obj.optString("grounding_source", "")
-                    )
-                    val filtered = withAnchorSmoothing(raw)
-                    onFrameResult(filtered)
-                    maybeRelocalize(filtered)
-                } else if (obj.optString("type") == "status") {
-                    lastStatusTs = System.currentTimeMillis()
-                    onStatus(obj.optString("message", "后端状态更新"))
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                connected = false
+                frameJob?.cancel()
                 onStatus("WebSocket失败：${t.message ?: t.javaClass.simpleName}")
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                connected = false
+                frameJob?.cancel()
                 onStatus("WebSocket已关闭")
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                connected = false
+                frameJob?.cancel()
+                webSocket.close(code, reason)
             }
         })
     }
@@ -134,9 +153,24 @@ class RealtimeTrackingSession(
     fun startFrameStreaming(frameProvider: () -> Bitmap?) {
         frameJob?.cancel()
         frameJob = scope.launch(Dispatchers.IO) {
+            var lastCameraHint = System.currentTimeMillis()
             while (isActive) {
+                if (backpressure.expired(System.currentTimeMillis())) {
+                    onStatus("推理超过两分钟未响应，请退出后重新开始")
+                    socket?.cancel()
+                    break
+                }
+                if (!connected || backpressure.busy()) {
+                    flushQueues()
+                    delay(100)
+                    continue
+                }
                 // PreviewView.getBitmap() checks the UI thread. Encoding and sending stay on IO.
                 val bitmap = withContext(Dispatchers.Main.immediate) { frameProvider() }
+                if (bitmap == null && System.currentTimeMillis() - lastCameraHint > 5000) {
+                    onStatus("等待有效相机画面，请确认相机权限并对准明亮设备")
+                    lastCameraHint = System.currentTimeMillis()
+                }
                 bitmap?.let { bmp ->
                     val id = frameId.incrementAndGet()
                     val payload = JSONObject().apply {
@@ -182,6 +216,8 @@ class RealtimeTrackingSession(
     }
 
     fun switchTargetControl(control: StructuredControl) {
+        currentControlName = control.control
+        frameQueue.clear()
         lastAcceptedAnchor = null
         lastAcceptedNormAnchor = null
         baselineAreaRatio = null
@@ -217,6 +253,8 @@ class RealtimeTrackingSession(
     }
 
     fun stop() {
+        connected = false
+        backpressure.reset()
         frameJob?.cancel()
         frameJob = null
         socket?.close(1000, "client stop")
@@ -230,6 +268,12 @@ class RealtimeTrackingSession(
 
     // EMA + jump rejection：在视频抖动/误检时保持 UI 锚点与轮廓平滑稳定。
     private fun withAnchorSmoothing(frame: TrackingFrameResult): TrackingFrameResult {
+        if (frame.errorCode.isNotBlank() || frame.confidence <= 0.0 || frame.areaRatio <= 0.0) {
+            lastAcceptedAnchor = null
+            lastAcceptedNormAnchor = null
+            baselineAreaRatio = null
+            return frame
+        }
         val candidate = UiAnchorState(frame.centerX.toFloat(), frame.centerY.toFloat(), isRejected = false)
         val baseline = baselineAreaRatio
         if ((baseline == null || frame.relocalized) && frame.areaRatio > 0.0 && frame.areaRatio <= 1.0) {
@@ -296,6 +340,7 @@ class RealtimeTrackingSession(
     }
 
     private fun maybeRelocalize(frame: TrackingFrameResult) {
+        if (frame.errorCode.isNotBlank()) return
         val now = System.currentTimeMillis()
         // Molmo2 最小触发间隔强制 >= 2s
         if (now - lastRelocalizeTs < 2000) return
@@ -331,6 +376,7 @@ class RealtimeTrackingSession(
 
     private fun flushQueues() {
         val ws = socket ?: return
+        if (!connected) return
         // 控制消息优先发送
         while (true) {
             val ctrl = controlQueue.poll() ?: break
@@ -338,10 +384,16 @@ class RealtimeTrackingSession(
         }
         // 再发送一帧，限制发送节奏
         val now = System.currentTimeMillis()
-        if (now - lastFrameSentAt >= currentFrameIntervalMs) {
+        if (!backpressure.busy() && now - lastFrameSentAt >= currentFrameIntervalMs) {
             val frame = frameQueue.poll()
             if (frame != null) {
-                ws.send(frame)
+                val id = JSONObject(frame).getLong("frame_id")
+                if (!backpressure.acquire(id, now)) return
+                if (!ws.send(frame)) {
+                    backpressure.acknowledge(id)
+                    onStatus("视频帧发送失败，请重新开始")
+                    return
+                }
                 lastFrameSentAt = now
             }
         }
@@ -354,9 +406,6 @@ class RealtimeTrackingSession(
         val overloaded = staleness > 200L || statusGap > 200L
         currentFrameIntervalMs = if (overloaded) {
             // 超过 200ms 触发自动降帧 + 缓存保底
-            if (lastFrameCache != null && frameQueue.isEmpty()) {
-                frameQueue.add(lastFrameCache!!)
-            }
             100L // 降到约10 FPS
         } else {
             67L // 提升到约15 FPS

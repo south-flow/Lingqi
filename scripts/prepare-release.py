@@ -11,12 +11,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIRS = (
-    "app/src/", "contracts/", "gradle/", "techroute_backend/", "sam2-main/sam2/", "examples/",
+    "app/src/", "contracts/", "gradle/", "techroute_backend/", "sam2-main/sam2/", "examples/", "tests/",
 )
 SOURCE_FILES = {
     ".gitignore", "README.md", "LICENSE", "NOTICE", "Start-Backend.cmd", "build.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat",
     "settings.gradle.kts", "app/build.gradle.kts", "app/proguard-rules.pro", "sam2-main/LICENSE", "sam2-main/LICENSE_cctorch",
     "docs/release-review.md", "scripts/prepare-release.py",
+    "docs/merge-review-2026-11-30.txt", "docs/topic2-review-2026-11-30.txt", "docs/agentarts-topic2-setup.txt",
 }
 PRIVATE_SUFFIXES = {".apk", ".aab", ".jks", ".keystore", ".pt", ".pth", ".safetensors", ".ckpt", ".bin", ".pyc"}
 
