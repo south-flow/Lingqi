@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 说明书/文档主题插画：绿白配色，用于说明书解析界面 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="80dp"
+    android:viewportWidth="120"
+    android:viewportHeight="80">
+    <!-- 背景圆 -->
+    <path
+        android:fillColor="#E8F5E9"
+        android:pathData="M60,40m-32,0a32,32 0,1 1,64 0a32,32 0,1 1,-64 0" />
+    <!-- 文档外形 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#81C784"
+        android:strokeWidth="1.2"
+        android:pathData="M42,24 L78,24 L78,56 L42,56 Z" />
+    <!-- 文档折角 -->
+    <path
+        android:fillColor="#C8E6C9"
+        android:pathData="M70,24 L78,24 L78,32 Z" />
+    <!-- 横线 -->
+    <path
+        android:strokeColor="#66BB6A"
+        android:strokeWidth="1"
+        android:pathData="M48,34 L72,34 M48,40 L68,40 M48,46 L72,46" />
+    <!-- 小图标：放大镜/识别 -->
+    <path
+        android:fillColor="#2E7D32"
+        android:pathData="M88,36 m-8,0 a8,8 0,1 1,16 0 a8,8 0,1 1,-16 0" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.5"
+        android:pathData="M93,41 L98,46" />
+</vector>
