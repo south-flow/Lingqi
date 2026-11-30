@@ -12,7 +12,7 @@ object TechRouteConfig {
     private const val KEY_CUSTOM_API_KEY = "custom_api_key"
     private const val KEY_RECENT_URLS = "recent_base_urls"
     private const val KEY_SCOPED_API_KEY = "backend_api_key:"
-    private const val DEFAULT_REAL_DEVICE_HOST = "172.27.34.104"
+    private const val DEFAULT_REAL_DEVICE_HOST = "127.0.0.1"
     private const val PORT = 8000
 
     @Volatile

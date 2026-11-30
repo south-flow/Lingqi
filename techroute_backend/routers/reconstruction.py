@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Lock
 
 from fastapi import APIRouter
+from fastapi.responses import FileResponse
 from PIL import Image
 
 from ..schemas import (
@@ -27,21 +28,41 @@ _reconstruction_lock = Lock()
 
 @router.post("/v1/reconstruction/instantsplat/build", response_model=ApiSuccessResponse)
 def build_3d(request: Build3DRequest):
-    target = max(1, request.target_controls)
-    gaussian_count = min(180000, max(50000, 45000 + target * 12000))
-    model_id = str(uuid.uuid4())[:8]
-    result = {
-        "gaussian_count": gaussian_count,
-        "anchor_count": target,
-        "model_url": f"/artifacts/models/{model_id}.ply",
-        "preview_image_url": f"/artifacts/previews/{model_id}.png",
-        "point_summary": {
-            "total_points": gaussian_count,
-            "anchor_points": target * 1200,
-            "density_level": "high" if gaussian_count >= 100000 else "medium",
-        },
-    }
-    return success_response({"pipeline": request.pipeline, **result})
+    # This legacy request contains no photographs: only a clearly labelled template
+    # can be generated. Never claim that a Gaussian reconstruction was performed.
+    req = ReconstructionCreateRequest(device_id="legacy_template", target_controls=request.target_controls, use_real_pipeline=False)
+    task_id = str(uuid.uuid4())
+    runtime.create_task(runtime.TASK_TYPE_RECONSTRUCTION, task_id, {
+        "task_id": task_id, "status": "queued", "state": "queued",
+        "created_at": runtime.now_ms(), "updated_at": runtime.now_ms(), "request": req.model_dump(),
+    })
+    run_reconstruction_task(task_id, req)
+    task = runtime.get_task(task_id)
+    if task.get("status") != "succeeded":
+        return error_response(500, "template_build_failed", "Template generation failed.")
+    result = task["result"]
+    return success_response({"pipeline": request.pipeline, **result, "gaussian_count": 0,
+        "point_summary": {"total_points": result["point_cloud_count"], "anchor_points": result["anchor_count"], "density_level": "template"}})
+
+
+@router.get("/v2/reconstruction/{reconstruction_id}/artifacts/{kind}")
+def reconstruction_artifact(reconstruction_id: str, kind: str):
+    fields = {"model": ("model_path", "application/octet-stream"), "preview": ("preview_path", "image/png")}
+    if kind not in fields:
+        return error_response(404, "artifact_not_found", "Unknown artifact kind.")
+    task = runtime.get_task_by_type(reconstruction_id, runtime.TASK_TYPE_RECONSTRUCTION)
+    if not task:
+        return error_response(404, "reconstruction_not_found", "Reconstruction not found.")
+    if task.get("status") != "succeeded":
+        return error_response(409, "reconstruction_not_ready", "Reconstruction is not complete.")
+    field, media_type = fields[kind]
+    result = task.get("result") or {}
+    # Read older persisted tasks as well as newly created tasks.
+    value = result.get(field) or result.get("model_url" if kind == "model" else "preview_image_url")
+    path = storage_service.path_within(storage_service.RECON_DIR, Path(value)) if value else None
+    if path is None or not path.is_file():
+        return error_response(404, "artifact_not_found", "Artifact is unavailable.")
+    return FileResponse(path, media_type=media_type, filename=path.name)
 
 
 @router.get("/v2/reconstruction/jobs/{task_id}", response_model=ApiSuccessResponse, responses={404: {"model": ApiErrorResponse}})
@@ -115,7 +136,7 @@ def v2_reconstruction_render_views(reconstruction_id: str, payload: Reconstructi
         img = img.resize((target_w, target_h), Image.BILINEAR)
         pm = pose["projection_matrix"] if pose else None
         if real_geometry and pm:
-            factors = (target_w / orig_w, target_h / orig_h, 1.0)
+            factors = (target_w / (pose.get("image_width") or orig_w), target_h / (pose.get("image_height") or orig_h), 1.0)
             pm = [[value * factor for value in row] for row, factor in zip(pm, factors)]
         if pm is None and pose_views:
             pm = pose_views[idx % len(pose_views)].get("projection_matrix")
@@ -159,6 +180,10 @@ def v2_reconstruction_create(request: ReconstructionCreateRequest):
             return error_response(400, "invalid_frame_path", "Frame references must point to saved reconstruction images.")
     if len(request.frame_paths) + len(request.frame_data_urls) > 240:
         return error_response(400, "too_many_frames", "Use up to 240 images per reconstruction.")
+    if sum(map(len, request.frame_data_urls)) > 256_000_000:
+        return error_response(413, "frames_too_large", "Total encoded images must not exceed 256 MB.")
+    if any(len(data) > 12_000_000 or not data.startswith(("data:image/jpeg;base64,", "data:image/png;base64,")) for data in request.frame_data_urls):
+        return error_response(400, "invalid_frame", "Use JPEG or PNG data URLs, up to 9 MB per image.")
     task_id = str(uuid.uuid4())
     safe_dump = request.model_dump(exclude={"run_command", "output_dir", "frame_data_urls"})
     runtime.create_task(
@@ -229,8 +254,10 @@ def run_reconstruction_task(task_id: str, req: ReconstructionCreateRequest) -> N
                     "anchor_count": len(anchors),
                     "anchors": anchors,
                     "mesh_data": asset,
-                    "model_url": str(model_path),
-                    "preview_image_url": str(preview_path),
+                    "model_url": f"/v2/reconstruction/{task_id}/artifacts/model",
+                    "preview_image_url": f"/v2/reconstruction/{task_id}/artifacts/preview",
+                    "model_path": str(model_path),
+                    "preview_path": str(preview_path),
                     "poses_url": str(pose_path),
                     "mesh_url": str(mesh_path),
                     "output_dir": str(out_dir),
@@ -298,7 +325,8 @@ def load_pose_views(poses_url: str, device_id: str):
                     continue
                 P = v.get("projection_matrix")
                 if isinstance(P, list) and len(P) == 3:
-                    normalized.append({"view_id": str(v.get("view_id") or f"view_{i}"), "projection_matrix": P})
+                    normalized.append({"view_id": str(v.get("view_id") or f"view_{i}"), "projection_matrix": P,
+                                       "image_width": v.get("image_width"), "image_height": v.get("image_height")})
             if normalized:
                 return normalized
     return []

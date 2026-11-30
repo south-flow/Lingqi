@@ -80,15 +80,9 @@
 
 ## 5. 已知问题与产品边界（交接必读）
 
-### 待修复代码问题
-1. **【高优先级】实物 3D 锚点三角化坐标系不匹配**：
-   - `app/src/main/java/com/zero/profile001/tech/TechRouteService.kt` 的 `localizeFromCapturedViews()` 直接把 `[0, 1]` 归一化坐标传给了 `/v2/localization/anchors/build`，而后端 `pycolmap` 导出的 `projection_matrix` 为缩放后图像的像素坐标系（`768 × H`），调用三角化前需乘以 `image_width` 和 `image_height`。
-2. **【高优先级】实时 AR 完整模式 WebSocket 定位异常处理与阻塞**：
-   - `techroute_backend/routers/realtime.py` 中 `ws_tracking` 调用 `model_runtime.ground_control_point()` 时未加 `try/except` 捕获，也未放入 `run_in_threadpool`；在 `full` 模式下若云端视觉模型单帧未定位到控件会抛出 `ValueError` 导致 WebSocket 断开，且请求期间会阻塞事件循环。
-3. **【中优先级】体验与接口细节**：
-   - `app/src/main/java/com/zero/profile001/feature/manual/ManualScreens.kt` 导入失败时未透传后端任务的具体错误信息；
-   - `app/src/main/java/com/zero/profile001/tech/TechRouteConfig.kt` 真机默认后端地址为历史内网 IP，首次安装后需在 App 设置中切换为「USB 转发」或实际服务端地址；
-   - `techroute_backend/routers/localization.py` 中 `/v2/localization/anchors/build` 的 `auto_observe=true` 分支直接调用了本地 `molmo_ground_point()`，未启用本地 MolmoPoint 时无效（当前客户端传 `false`，暂不触发）。
+### 2026-11-30 整合更新
+
+此前交接列出的坐标单位、WebSocket阻塞/异常、导入错误提示、旧内网IP、auto_observe问题已修复，并追加模板来源与后端回归修复。详见 docs/merge-review-2026-11-30.txt；原交接中的完整模式验证属于上游环境，本机验收边界以新报告为准。
 
 ### 产品能力与发布边界
 - **真机验收待补**：当前验证均在 Windows 本机、本地模拟视觉网关与合成数据上完成，真实云端账户、真机摄像头实时追踪、语音输入/TTS 播报与真机多视角拍摄 3D 重建留待接手方实机联调验收。

@@ -199,9 +199,11 @@ def extract_text_from_response(obj: Optional[dict]) -> str:
     if not isinstance(choices, list) or not choices:
         return ""
     message = choices[0].get("message", {}) if isinstance(choices[0], dict) else {}
+    if not isinstance(message, dict):
+        return ""
     content = message.get("content", "")
     if isinstance(content, list):
-        return "\n".join(part.get("text", "") for part in content if isinstance(part, dict)).strip()
+        return "\n".join(part["text"] for part in content if isinstance(part, dict) and isinstance(part.get("text"), str)).strip()
     if isinstance(content, str):
         return content.strip()
     return ""
@@ -210,17 +212,20 @@ def extract_text_from_response(obj: Optional[dict]) -> str:
 def llm_extract_json(content: Any) -> Optional[dict]:
     # 从模型输出中提取第一个 JSON 对象片段。
     if isinstance(content, list):
-        content = "\n".join(part.get("text", "") for part in content if isinstance(part, dict))
+        content = "\n".join(part["text"] for part in content if isinstance(part, dict) and isinstance(part.get("text"), str))
     if not isinstance(content, str):
         return None
-    start = content.find("{")
-    end = content.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    try:
-        return json.loads(content[start : end + 1])
-    except Exception:
-        return None
+    decoder = json.JSONDecoder()
+    for start, char in enumerate(content):
+        if char != "{":
+            continue
+        try:
+            parsed, _ = decoder.raw_decode(content[start:])
+            if isinstance(parsed, dict):
+                return parsed
+        except ValueError:
+            continue
+    return None
 
 
 def call_llm_structured(payload: dict, timeout_sec: int = 90) -> Optional[dict]:
@@ -228,5 +233,4 @@ def call_llm_structured(payload: dict, timeout_sec: int = 90) -> Optional[dict]:
     obj = call_llm_raw(payload, timeout_sec=timeout_sec)
     if obj is None:
         return None
-    message = obj.get("choices", [{}])[0].get("message", {})
-    return llm_extract_json(message.get("content", ""))
+    return llm_extract_json(extract_text_from_response(obj))

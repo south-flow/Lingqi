@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -36,24 +37,51 @@ def record_path(root: Path, record_id: str, extension: str = "") -> Optional[Pat
 
 
 def save_json(path: Path, obj: dict) -> None:
-    # 统一 JSON 输出格式，便于排查与回放。
+    # Readers must see either the previous or the complete new document, never
+    # a half-written JSON file while background ingest/build tasks are running.
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    content = json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 def load_json(path: Path) -> Optional[dict]:
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else None
     except Exception:
         return None
 
 
 def decode_b64_to_pil(image_b64: str) -> Image.Image:
     # 将前端上传的 base64 图像解码为 RGB 图片。
-    raw = base64.b64decode(image_b64)
-    return Image.open(io.BytesIO(raw)).convert("RGB")
+    try:
+        encoded = image_b64.strip()
+        if encoded.startswith("data:"):
+            header, encoded = encoded.split(",", 1)
+            if not header.startswith("data:image/") or ";base64" not in header:
+                raise ValueError("Expected a base64 image data URL")
+        # Bound both compressed input and decoded dimensions.
+        if len(encoded) > 28_000_000:
+            raise ValueError("Image payload exceeds 20 MB")
+        raw = base64.b64decode("".join(encoded.split()), validate=True)
+        with Image.open(io.BytesIO(raw)) as source:
+            if source.width * source.height > 25_000_000:
+                raise ValueError("Image exceeds 25 megapixels")
+            return source.convert("RGB")
+    except (ValueError, OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid or oversized base64 image") from exc
 
 
 def encode_pil_to_b64(image: Image.Image, fmt: str = "PNG") -> str:

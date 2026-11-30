@@ -1,6 +1,7 @@
 """说明书路由：多源解析入库、中文 RAG 检索问答、扫码查说明书与兼容对话网关。"""
 
 import hashlib
+import math
 import os
 import re
 import uuid
@@ -734,7 +735,7 @@ def v2_manual_rag_query(payload: ManualRagQueryRequest):
             {"role": "user", "content": f"用户问题：{query}\n检索上下文：\n{context_text}"},
         ],
     }
-    reply = llm_service.call_llm_raw(prompt) if llm_service.is_configured() else None
+    reply = llm_service.call_llm_raw(prompt) if selected and llm_service.is_configured() else None
     answer = llm_service.extract_text_from_response(reply)
     if not answer:
         answer = _build_local_rag_answer(query, selected)
@@ -810,19 +811,27 @@ def build_manual_knowledge(request: ManualIngestRequest) -> dict:
             ctrls = parsed.get("controls") if isinstance(parsed.get("controls"), list) else []
             for i, raw in enumerate(ctrls):
                 if isinstance(raw, dict):
-                    control = (raw.get("control") or "").strip() or f"未命名控件{i+1}"
+                    control = str(raw.get("control") or "").strip()
+                    if not control:
+                        continue
                     steps = raw.get("steps") if isinstance(raw.get("steps"), list) else [str(raw.get("steps") or "").strip()]
                     steps = [str(s).strip() for s in steps if str(s).strip()] or ["请参考说明书对应章节执行操作"]
+                    try:
+                        confidence = float(raw.get("confidence", 0.85))
+                    except (TypeError, ValueError):
+                        confidence = 0.85
+                    if not math.isfinite(confidence):
+                        confidence = 0.85
                     all_controls.append(
                         {
-                            "module": (raw.get("module") or "通用模块").strip() or "通用模块",
+                            "module": str(raw.get("module") or "通用模块").strip() or "通用模块",
                             "control": control,
                             "steps": steps,
                             "description": str(raw.get("description") or "").strip(),
                             "spatial_description": str(raw.get("spatial_description") or "").strip(),
-                            "anchor_ref": (raw.get("anchor_ref") or f"anchor_{control[:20]}").strip(),
+                            "anchor_ref": str(raw.get("anchor_ref") or f"anchor_{control[:20]}").strip(),
                             "page_no": p["page_no"],
-                            "confidence": float(raw.get("confidence") or 0.85),
+                            "confidence": max(0.0, min(1.0, confidence)),
                         }
                     )
 
@@ -867,6 +876,8 @@ def search_chunks(chunks: list, query: str, top_k: int = 5) -> list:
     q_lower = (query or "").lower()
     scored: List[Tuple[float, int, dict]] = []
     for idx, ch in enumerate(chunks):
+        if not isinstance(ch, dict):
+            continue
         ch_text = ch.get("text", "")
         t_tokens = tokenize_zh_en(ch_text)
         overlap = q_tokens & t_tokens
@@ -877,5 +888,6 @@ def search_chunks(chunks: list, query: str, top_k: int = 5) -> list:
         score = bg_hits * 2.0 + uni_hits * 1.0 + ctrl_bonus
         scored.append((score, -idx, ch))
     scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    hits = [x[2] for x in scored[:top_k] if x[0] > 0]
-    return hits or [x[2] for x in scored[: min(top_k, len(scored))]]
+    # No lexical evidence must not become a fabricated match to the first
+    # controls in the document (and misleading citations).
+    return [x[2] for x in scored[:max(1, min(top_k, 20))] if x[0] > 0]

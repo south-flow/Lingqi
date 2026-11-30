@@ -73,7 +73,7 @@ def synthetic_button_png_b64() -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-async def ws_smoke(base_ws_url: str):
+async def ws_smoke(base_ws_url: str, protocol_only: bool = False, frame_timeout: float = 30.0):
     try:
         import websockets  # type: ignore
     except ImportError:
@@ -111,29 +111,33 @@ async def ws_smoke(base_ws_url: str):
                 "image_b64": test_img_b64,
             }
             await ws.send(json.dumps(msg))
-            second = await asyncio.wait_for(ws.recv(), timeout=30)
+            second = await asyncio.wait_for(ws.recv(), timeout=frame_timeout)
             data = json.loads(second)
             if data.get("type") != "tracking_result" or data.get("frame_id") != 1:
                 return "FAIL", f"WS返回异常类型: {data}"
             conf = float(data.get("confidence", 0.0))
             bbox = data.get("bbox_norm") or []
             poly = data.get("polygon_norm") or []
-            if conf <= 0.0 or len(bbox) != 4 or len(poly) < 3:
+            if not protocol_only and (conf <= 0.0 or len(bbox) != 4 or len(poly) < 3):
                 return "FAIL", f"SAM2 分割未返回有效几何: conf={conf}, bbox={bbox}, poly_len={len(poly)}, err={data.get('error')}"
+            if protocol_only and conf <= 0 and (bbox or poly or not data.get("error")):
+                return "FAIL", "不可用模型必须返回明确错误且不能伪造几何"
             # 切换目标控件并验证第二帧传播
             await ws.send(json.dumps({"type": "switch_control", "control": "取消按键", "spatial_description": "面板右侧"}))
             switched = json.loads(await asyncio.wait_for(ws.recv(), timeout=8))
             if switched.get("type") != "status":
                 return "FAIL", f"WS 未确认已切换控件: {switched}"
             await ws.send(json.dumps({"type": "frame", "frame_id": 2, "image_b64": test_img_b64}))
-            third = json.loads(await asyncio.wait_for(ws.recv(), timeout=20))
+            third = json.loads(await asyncio.wait_for(ws.recv(), timeout=frame_timeout))
             if (
                 third.get("type") != "tracking_result"
                 or third.get("frame_id") != 2
                 or third.get("control") != "取消按键"
-                or float(third.get("confidence", 0.0)) <= 0.0
+                or (not protocol_only and float(third.get("confidence", 0.0)) <= 0.0)
             ):
                 return "FAIL", f"切换控件后帧返回异常: {third}"
+            if protocol_only:
+                return "PASS", "WS握手、帧协议、切换目标成功（未验证模型分割精度）"
             return "PASS", (
                 f"WS+SAM2.1连通成功: conf={conf:.3f}, src={data.get('grounding_source')}, "
                 f"poly={len(poly)}点, device={start_data.get('device')}"
@@ -146,6 +150,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:8000", help="后端HTTP地址")
     parser.add_argument("--in-process", action="store_true", help="临时启动本地 uvicorn 做隔离自检")
+    parser.add_argument("--protocol-only", action="store_true", help="仅检查WS协议与模型不可用时的降级，不能视为SAM2验收")
+    parser.add_argument("--frame-timeout", type=float, default=30.0, help="单帧等待秒数；CPU大模型冷启动可设置120")
     args = parser.parse_args()
 
     srv = None
@@ -258,7 +264,7 @@ def main():
         base,
         "POST",
         "/v2/reconstruction/jobs",
-        {"device_id": "九阳电饭煲_JYF-40FS69", "frame_data_urls": [f"data:image/png;base64,{tiny_png_b64()}"], "target_controls": 3},
+        {"device_id": "九阳电饭煲_JYF-40FS69", "frame_data_urls": [f"data:image/png;base64,{tiny_png_b64()}"], "target_controls": 3, "use_real_pipeline": False},
     )
     recon_id = unwrap_data(pl).get("task_id")
     record_check("POST /v2/reconstruction/jobs", st, pl, bool(recon_id))
@@ -279,8 +285,13 @@ def main():
     # 5) localization
     s4, p4 = request_json(base, "POST", "/v2/localization/molmo2/point", {"view_id": "view_0", "image_b64": tiny_png_b64(), "prompt": "point to power button"})
     record_check("POST /v2/localization/molmo2/point", s4, p4, task_status(p4) == "ok")
-    s5, p5 = request_json(base, "POST", "/v2/localization/anchors/build", {"device_id": "smoke_device", "controls": [{"control": "power"}], "observations": {}, "auto_observe": False, "min_views": 1})
-    record_check("POST /v2/localization/anchors/build", s5, p5)
+    # Known 3D target (0, 0, 5), three distinct calibrated cameras. Empty
+    # observations are not evidence of a successful localization.
+    samples = [{"view_id": f"view_{index}", "x": 64 - 20 * origin, "y": 64, "confidence": 0.95,
+                "projection_matrix": [[100, 0, 64, -100 * origin], [0, 100, 64, 0], [0, 0, 1, 0]]}
+               for index, origin in enumerate((-1, 0, 1))]
+    s5, p5 = request_json(base, "POST", "/v2/localization/anchors/build", {"device_id": "smoke_device", "controls": [{"control": "power", "anchor_ref": "power"}], "observations": {"power": samples}, "auto_observe": False, "min_views": 3})
+    record_check("POST /v2/localization/anchors/build", s5, p5, unwrap_data(p5).get("anchor_count") == 1)
     s6, p6 = request_json(base, "GET", "/v2/localization/anchors/smoke_device")
     record_check("GET /v2/localization/anchors/{device_id}", s6, p6, unwrap_data(p6).get("found") is True)
     s7, p7 = request_json(
@@ -292,7 +303,7 @@ def main():
     record_check("POST /v2/qa/region", s7, p7, bool(unwrap_data(p7).get("answer")))
 
     # 6) websocket smoke
-    ws_status, ws_msg = asyncio.run(ws_smoke(ws_base))
+    ws_status, ws_msg = asyncio.run(ws_smoke(ws_base, protocol_only=args.protocol_only, frame_timeout=args.frame_timeout))
 
     if srv is not None:
         srv.should_exit = True

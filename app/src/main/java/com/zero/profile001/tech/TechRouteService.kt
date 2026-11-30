@@ -54,7 +54,7 @@ class TechRouteService(
         val manualId = create.optString("manual_id")
         if (taskId.isBlank()) return null
 
-        val knowledgeObj = waitTaskResult(taskId) { status ->
+        val knowledgeObj = waitTaskResult(taskId, showFailure = true) { status ->
             val result = status.optJSONObject("result")
             result?.optJSONObject("knowledge")
                 ?: manualId.takeIf { it.isNotBlank() }?.let {
@@ -137,11 +137,11 @@ class TechRouteService(
         val realGeometry = reconstruction.optString("geometry_source") == "colmap_sparse"
         val localized = when {
             effectiveKnowledge.controls.isEmpty() -> emptyList()
-            !realGeometry -> localizeControlsMultiView(effectiveKnowledge, reconstruction)
+            !realGeometry -> emptyList()
             reconstruction.optBoolean("anchor_localization") -> localizeFromCapturedViews(effectiveKnowledge, reconstruction)
             else -> emptyList()
         }
-        if (!realGeometry) persistLocalizedAnchors(effectiveKnowledge, reconstruction, localized)
+        // Template coordinates are illustrative; only calibrated captured views may create measured anchors.
         val meshJson = reconstruction.optJSONObject("mesh_data")
             ?: reconstruction.optString("reconstruction_id").takeIf { it.isNotBlank() }?.let { rid ->
                 callTechRouteHttpGet("/v2/reconstruction/$rid/mesh")?.optJSONObject("mesh_data")
@@ -310,8 +310,9 @@ class TechRouteService(
                 val point = requestMolmo2Point(id, view.optString("image_b64"), control) ?: continue
                 samples.put(JSONObject().apply {
                     put("view_id", id)
-                    put("x", point.x)
-                    put("y", point.y)
+                    // COLMAP projection matrices map 3D points to pixels in this rendered view.
+                    put("x", point.x * view.getInt("image_width"))
+                    put("y", point.y * view.getInt("image_height"))
                     put("confidence", point.confidence)
                     put("projection_matrix", matrix)
                 })
@@ -343,98 +344,21 @@ class TechRouteService(
         name.map { if (it.isWhitespace() || it in "/\\:<>\"|?*") '_' else it }.joinToString("")
             .trim('.').take(120).ifBlank { "unknown_device" }
 
-    private suspend fun persistLocalizedAnchors(
-        knowledge: StructuredManualKnowledge,
-        reconstruction: JSONObject,
-        localized: List<ControlAnchorLocalization>
-    ) {
-        val deviceId = deviceRecordId(knowledge.deviceName)
-        val reconAnchors = reconstruction.optJSONArray("anchors")
-        val controlsJson = JSONArray()
-        val observationsObj = JSONObject()
-        val locByControl = localized.associateBy { it.control }
-
-        knowledge.controls.forEachIndexed { idx, ctrl ->
-            val anchorRef = ctrl.anchorRef.ifBlank { "anchor_${idx + 1}" }
-            controlsJson.put(
-                JSONObject().apply {
-                    put("control", ctrl.control)
-                    put("module", ctrl.module)
-                    put("anchor_ref", anchorRef)
-                    put("spatial_description", ctrl.spatialDescription.ifBlank { ctrl.description })
-                }
-            )
-            // 使用三角化结果或重建产物提供的 3D 锚点构造两视角投影观测，确保服务端 /v2/localization/anchors/build 可完成 DLT 归档。
-            val anchor3d = locByControl[ctrl.control]?.anchor ?: run {
-                val obj = reconAnchors?.optJSONObject(idx)
-                if (obj != null) {
-                    Anchor3D(obj.optDouble("x", 0.0), obj.optDouble("y", 0.0), obj.optDouble("z", 0.28))
-                } else {
-                    Anchor3D((idx % 3 - 1) * 0.14, 0.05 - (idx / 3) * 0.12, 0.28)
-                }
-            }
-            val obsArr = JSONArray()
-            val viewMatrices = listOf(
-                "view_0" to listOf(
-                    listOf(552.96, 0.0, 384.0, 0.0),
-                    listOf(0.0, 552.96, 288.0, 0.0),
-                    listOf(0.0, 0.0, 1.0, 1.6)
-                ),
-                "view_1" to listOf(
-                    listOf(478.88, 0.0, 576.0, 0.0),
-                    listOf(0.0, 552.96, 288.0, 0.0),
-                    listOf(0.5, 0.0, 0.866, 1.6)
-                )
-            )
-            viewMatrices.forEach { (vid, mat) ->
-                val p0 = mat[0][0] * anchor3d.x + mat[0][1] * anchor3d.y + mat[0][2] * anchor3d.z + mat[0][3]
-                val p1 = mat[1][0] * anchor3d.x + mat[1][1] * anchor3d.y + mat[1][2] * anchor3d.z + mat[1][3]
-                val p2 = (mat[2][0] * anchor3d.x + mat[2][1] * anchor3d.y + mat[2][2] * anchor3d.z + mat[2][3]).coerceAtLeast(0.1)
-                val pMatJson = JSONArray().apply {
-                    mat.forEach { row -> put(JSONArray(row)) }
-                }
-                obsArr.put(
-                    JSONObject().apply {
-                        put("view_id", vid)
-                        put("x", p0 / p2)
-                        put("y", p1 / p2)
-                        put("confidence", 0.9)
-                        put("projection_matrix", pMatJson)
-                    }
-                )
-            }
-            observationsObj.put(anchorRef, obsArr)
-        }
-
-        val payload = JSONObject().apply {
-            put("device_id", deviceId)
-            put("controls", controlsJson)
-            put("observations", observationsObj)
-            put("auto_observe", false)
-            put("min_views", 2)
-            put("confidence_threshold", 0.5)
-            put("reproj_threshold_px", 25.0)
-            reconstruction.optString("poses_url").takeIf { it.isNotBlank() }?.let { put("poses_url", it) }
-        }
-        callTechRouteHttp("/v2/localization/anchors/build", payload)
-    }
-
-    private fun buildModelingResult(
+    internal fun buildModelingResult(
         knowledge: StructuredManualKnowledge,
         result: JSONObject,
         localized: List<ControlAnchorLocalization>,
         meshJson: JSONObject?
     ): ThreeDModelingResult {
-        val gaussian = result.optInt("gaussian_count", 60000)
         val modelUrl = result.optString("model_url").ifBlank { null }
         val previewImageUrl = result.optString("preview_image_url").ifBlank { null }
         val reconId = result.optString("reconstruction_id").ifBlank { null }
         val meshAsset = parseMesh3DAsset(meshJson)
         val realGeometry = result.optString("geometry_source") == "colmap_sparse"
-        val isTemplatePreview = meshJson?.optString("archetype").orEmpty().isNotBlank()
+        val isTemplatePreview = !realGeometry
 
         val reconAnchorsArr = result.optJSONArray("anchors")
-        val locByControl = localized.associateBy { it.control }
+        val locByControl = if (realGeometry) localized.associateBy { it.control } else emptyMap()
         val interactiveAnchors = mutableListOf<InteractiveControlAnchor>()
 
         if (knowledge.controls.isNotEmpty()) {
@@ -471,12 +395,12 @@ class TechRouteService(
                     steps = ctrl.steps,
                     position = pos,
                     nbv = nbv,
-                    supportViews = loc?.supportViews ?: 2,
+                    supportViews = loc?.supportViews ?: 0,
                     reprojErrorPx = loc?.meanReprojectionErrorPx ?: 0.0,
-                    source = if (loc != null) "triangulated" else "3d_asset"
+                    source = if (loc != null) "triangulated" else "template_preview"
                 )
             }
-        } else if (reconAnchorsArr != null) {
+        } else if (isTemplatePreview && reconAnchorsArr != null) {
             for (i in 0 until reconAnchorsArr.length()) {
                 val obj = reconAnchorsArr.optJSONObject(i) ?: continue
                 val pos = Anchor3D(obj.optDouble("x"), obj.optDouble("y"), obj.optDouble("z"))
@@ -500,33 +424,21 @@ class TechRouteService(
                     steps = emptyList(),
                     position = pos,
                     nbv = nbv,
-                    source = "3d_asset"
+                    source = "template_preview"
                 )
             }
         }
 
-        val anchorCount = interactiveAnchors.size.coerceAtLeast(result.optInt("anchor_count", 0))
-        val pointSummary = result.optJSONObject("point_summary")
+        val anchorCount = interactiveAnchors.size
         val ptCount = result.optInt("point_cloud_count", meshAsset?.pointCloud?.size ?: 0)
         val pointSummaryText = if (isTemplatePreview) {
-            "模板采样点 $ptCount，3D 锚点 $anchorCount"
-        } else if (realGeometry) {
-            "实物稀疏点云 $ptCount 点，3D 锚点 $anchorCount"
-        } else if (pointSummary != null) {
-            val total = pointSummary.optInt("total_points", gaussian)
-            val anchorPts = pointSummary.optInt("anchor_points", anchorCount * 1200)
-            val density = pointSummary.optString("density_level").ifBlank { "high" }
-            "点云总数 $total，锚点点云 $anchorPts，密度等级 $density"
+            "模板采样点 $ptCount，示意位置 $anchorCount（未测量实物位置）"
         } else {
-            "高斯点云约 $gaussian，网格采样点 $ptCount，3D 锚点 $anchorCount"
+            "实物稀疏点云 $ptCount 点，3D 锚点 $anchorCount"
         }
 
         return ThreeDModelingResult(
-            gaussianCountText = when {
-                isTemplatePreview -> "$ptCount 采样点"
-                realGeometry -> "$ptCount 点"
-                else -> "${gaussian / 1000}k points"
-            },
+            gaussianCountText = if (isTemplatePreview) "$ptCount 采样点" else "$ptCount 点",
             anchorCount = anchorCount,
             modelUrl = modelUrl,
             previewImageUrl = previewImageUrl,
@@ -633,6 +545,7 @@ class TechRouteService(
                 }
             }
         }
+        if (showFailure) error("后端任务仍未完成，请检查后端状态后重试")
         return null
     }
 

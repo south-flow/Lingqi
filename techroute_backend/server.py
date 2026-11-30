@@ -1,5 +1,6 @@
 import os
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .schemas import ApiErrorResponse, ApiSuccessResponse, RuntimeConfigUpdateRequest
@@ -20,6 +21,12 @@ def create_app() -> FastAPI:
     if os.environ.get("TECHROUTE_LOOPBACK_ONLY") == "1":
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"], www_redirect=False)
     runtime_state.init_task_store()
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        # Preserve the error envelope without echoing credentials or image payloads.
+        detail = "; ".join(".".join(map(str, item["loc"])) + ": " + item["msg"] for item in exc.errors())
+        return error_response(422, "validation_error", "Invalid request fields.", detail[:1000])
 
     def _health_payload():
         mode = os.environ.get("TECHROUTE_BACKEND_MODE", "development")

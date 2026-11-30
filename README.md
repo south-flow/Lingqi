@@ -1,5 +1,7 @@
 # 灵启解物
 
+本目录为 2026-11-30 与桌面原版核对后的整合修复版。改动、验证结果和剩余限制见 [整合验收记录](docs/merge-review-2026-11-30.txt)。未配置模型时可先执行 `python -m techroute_backend.smoke_test --in-process --protocol-only` 验证基础接口；这不代表模型精度已验收。
+
 用 Android 手机导入设备说明书、扫码查找设备、对准实物进行实时引导，或从多角度照片生成可旋转的稀疏点云。后端运行在 Windows 电脑上，手机通过 USB 调试连接。
 
 ## Windows 快速开始

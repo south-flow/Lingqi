@@ -19,6 +19,19 @@ task_lock = Lock()
 executor = ThreadPoolExecutor(max_workers=4)
 
 sessions: Dict[str, TrackingSession] = {}
+# Access these alongside sessions under session_lock. A session has one stream owner.
+active_sessions: set[str] = set()
+session_created_at: Dict[str, float] = {}
+
+
+def prune_pending_sessions(ttl_seconds: float = 900.0) -> None:
+    """Remove abandoned start requests; caller must hold session_lock."""
+    cutoff = time.monotonic() - ttl_seconds
+    expired = [sid for sid, created in session_created_at.items()
+               if created < cutoff and sid not in active_sessions]
+    for sid in expired:
+        sessions.pop(sid, None)
+        session_created_at.pop(sid, None)
 
 TASK_DB_PATH = storage_service.DATA_ROOT / "tasks.sqlite3"
 

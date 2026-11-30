@@ -24,9 +24,12 @@ from ..services import state as runtime
 from ..services import storage as storage_service
 
 router = APIRouter(tags=["localization"])
-@router.post("/v2/localization/molmo2/point", response_model=ApiSuccessResponse, responses={503: {"model": ApiErrorResponse}})
+@router.post("/v2/localization/molmo2/point", response_model=ApiSuccessResponse, responses={400: {"model": ApiErrorResponse}, 503: {"model": ApiErrorResponse}})
 def v2_localization_molmo2_point(request: Molmo2PointRequest):
-    img = storage_service.decode_b64_to_pil(request.image_b64)
+    try:
+        img = storage_service.decode_b64_to_pil(request.image_b64)
+    except ValueError:
+        return error_response(400, "invalid_image", "A valid base64 image is required.")
     try:
         px, py, grounding_source = model_runtime.ground_control_point(img, request.prompt)
     except Exception as e:
@@ -56,12 +59,18 @@ def v2_build_anchors(request: BuildAnchorsRequest):
             merged_obs.setdefault(key, []).extend(vals)
 
     anchors = []
-    for c in request.controls:
+    for control_idx, c in enumerate(request.controls):
         name = str(c.get("control", "")).strip()
-        anchor_ref = str(c.get("anchor_ref", "")).strip() or f"anchor_{name[:20] or len(anchors)}"
+        anchor_ref = str(c.get("anchor_ref", "")).strip() or f"anchor_{control_idx + 1}"
         obs = merged_obs.get(anchor_ref, [])
-        obs = [o for o in obs if o.confidence >= request.confidence_threshold]
-        if len(obs) < request.min_views:
+        # Explicit observations are inserted first. Auto-observation must not
+        # count a second detection in the same image as an independent view.
+        distinct = {}
+        for o in obs:
+            if o.view_id not in distinct and _valid_observation(o) and o.confidence >= request.confidence_threshold:
+                distinct[o.view_id] = o
+        obs = list(distinct.values())
+        if len(obs) < max(2, request.min_views):
             continue
         tri = triangulate_dlt(obs)
         if tri is None:
@@ -71,8 +80,10 @@ def v2_build_anchors(request: BuildAnchorsRequest):
             continue
         anchors.append({"anchor_ref": anchor_ref, "control": name, "position_3d": {"x": x, "y": y, "z": z}, "reprojection_error_px": err, "support_views": len(obs)})
     payload = {"device_id": request.device_id, "anchors": anchors, "created_at": runtime.now_ms(), "auto_observe": request.auto_observe}
-    storage_service.save_json(anchor_path, payload)
-    return success_response({"device_id": request.device_id, "anchor_count": len(anchors), "anchors": anchors, "observation_keys": list(merged_obs.keys())})
+    # A failed attempt must not erase previously valid device anchors.
+    if anchors:
+        storage_service.save_json(anchor_path, payload)
+    return success_response({"device_id": request.device_id, "anchor_count": len(anchors), "anchors": anchors, "observation_keys": list(merged_obs.keys()), "status": "ok" if anchors else "no_valid_anchors", "persisted": bool(anchors)})
 
 
 @router.get("/v2/localization/anchors/{device_id}", response_model=ApiSuccessResponse, responses={404: {"model": ApiErrorResponse}})
@@ -84,14 +95,19 @@ def v2_get_anchors(device_id: str):
     return success_response({"device_id": device_id, "found": True, **payload})
 
 
-@router.post("/v2/qa/region", response_model=ApiSuccessResponse, responses={404: {"model": ApiErrorResponse}})
+@router.post("/v2/qa/region", response_model=ApiSuccessResponse, responses={400: {"model": ApiErrorResponse}, 404: {"model": ApiErrorResponse}})
 def v2_qa_region(request: RegionQaRequest):
+    if not request.question.strip():
+        return error_response(400, "question_missing", "A question is required.")
     idx_file = storage_service.record_path(storage_service.QA_DIR, request.manual_id, ".json")
     index = storage_service.load_json(idx_file) if idx_file else None
     if index is None:
         return error_response(404, "manual_index_not_found", "Manual QA index not found.", f"manual_id={request.manual_id}")
-    img = storage_service.decode_b64_to_pil(request.image_b64)
-    roi = crop_with_bbox(img, request.bbox)
+    try:
+        img = storage_service.decode_b64_to_pil(request.image_b64)
+        roi = crop_with_bbox(img, request.bbox)
+    except ValueError:
+        return error_response(400, "invalid_image_or_bbox", "Provide a valid image and a non-empty pixel bounding box [x1,y1,x2,y2].")
     roi_b64 = storage_service.encode_pil_to_b64(roi)
     chunks = index.get("chunks", [])
     from .manual import _build_local_rag_answer, search_chunks as search_zh_chunks
@@ -131,24 +147,44 @@ def calibrate_point_confidence(image: Image.Image, point: Tuple[float, float]) -
     return max(0.55, min(0.95, conf))
 
 
+def _valid_observation(obs: MultiViewObservation) -> bool:
+    try:
+        projection = np.asarray(obs.projection_matrix, dtype=np.float64)
+        return (projection.shape == (3, 4) and np.isfinite(projection).all()
+                and all(math.isfinite(v) for v in (obs.x, obs.y, obs.confidence))
+                and np.linalg.matrix_rank(projection) == 3)
+    except (ValueError, TypeError, np.linalg.LinAlgError):
+        return False
+
+
 def triangulate_dlt(observations: List[MultiViewObservation]) -> Optional[Tuple[float, float, float, float]]:
+    valid = {}
+    for obs in observations:
+        if _valid_observation(obs):
+            valid.setdefault(obs.view_id, obs)
+    observations = list(valid.values())
     if len(observations) < 2:
         return None
     A = []
     for obs in observations:
         P = np.array(obs.projection_matrix, dtype=np.float64)
-        if P.shape != (3, 4):
-            continue
         x, y = obs.x, obs.y
         A.append(x * P[2, :] - P[0, :])
         A.append(y * P[2, :] - P[1, :])
     if len(A) < 4:
         return None
     A = np.array(A, dtype=np.float64)
-    _, _, Vt = np.linalg.svd(A)
+    try:
+        _, singular, Vt = np.linalg.svd(A)
+    except np.linalg.LinAlgError:
+        return None
+    # Identical cameras/rays leave more than one null-space dimension and
+    # cannot determine a unique 3D point.
+    if singular[0] == 0 or singular[-2] <= singular[0] * 1e-10:
+        return None
     # 齐次坐标最后一维过小表示退化解，直接丢弃。
     X = Vt[-1]
-    if abs(X[3]) < 1e-8:
+    if not np.isfinite(X).all() or abs(X[3]) < 1e-8:
         return None
     X = X / X[3]
     pt = X[:3]
@@ -156,8 +192,8 @@ def triangulate_dlt(observations: List[MultiViewObservation]) -> Optional[Tuple[
     for obs in observations:
         P = np.array(obs.projection_matrix, dtype=np.float64)
         p = P @ np.array([pt[0], pt[1], pt[2], 1.0], dtype=np.float64)
-        if abs(p[2]) < 1e-8:
-            continue
+        if not np.isfinite(p).all() or p[2] <= 1e-8:
+            return None
         ux, uy = p[0] / p[2], p[1] / p[2]
         err += math.hypot(ux - obs.x, uy - obs.y)
     err = err / max(1, len(observations))
@@ -165,14 +201,14 @@ def triangulate_dlt(observations: List[MultiViewObservation]) -> Optional[Tuple[
 
 
 def crop_with_bbox(image: Image.Image, bbox: List[float]) -> Image.Image:
-    if len(bbox) != 4:
-        return image
+    if len(bbox) != 4 or not all(math.isfinite(v) for v in bbox):
+        raise ValueError("Invalid bounding box")
     w, h = image.size
     x1, y1, x2, y2 = bbox
-    x1 = max(0, min(w - 1, int(x1)))
-    y1 = max(0, min(h - 1, int(y1)))
-    x2 = max(x1 + 1, min(w, int(x2)))
-    y2 = max(y1 + 1, min(h, int(y2)))
+    if x2 <= x1 or y2 <= y1 or x2 <= 0 or y2 <= 0 or x1 >= w or y1 >= h:
+        raise ValueError("Empty bounding box")
+    x1, y1 = max(0, math.floor(x1)), max(0, math.floor(y1))
+    x2, y2 = min(w, math.ceil(x2)), min(h, math.ceil(y2))
     dx = int((x2 - x1) * 0.12)
     dy = int((y2 - y1) * 0.12)
     x1 = max(0, x1 - dx)
@@ -189,21 +225,16 @@ def tokenize(text: str) -> List[str]:
 
 
 def search_chunks(chunks: List[dict], query: str, top_k: int = 5) -> List[dict]:
-    q = set(tokenize(query))
-    scored = []
-    for ch in chunks:
-        t = set(tokenize(ch.get("text", "")))
-        overlap = len(q & t)
-        scored.append((overlap, ch))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    return [x[1] for x in scored[:top_k] if x[0] > 0] or [x[1] for x in scored[: min(top_k, len(scored))]]
+    from .manual import search_chunks as search_zh_chunks
+    return search_zh_chunks(chunks, query, top_k)
 
 
 def auto_generate_observations(request: BuildAnchorsRequest) -> Dict[str, List[MultiViewObservation]]:
     # 基于输入帧和相机投影矩阵，自动为每个控件生成观测点。
     if not request.frame_paths:
         return {}
-    pose_map = load_projection_map(request.poses_url, request.frame_paths)
+    image_sizes: Dict[str, Tuple[int, int]] = {}
+    pose_map = load_projection_map(request.poses_url, request.frame_paths, image_sizes)
     if not pose_map:
         return {}
     result: Dict[str, List[MultiViewObservation]] = {}
@@ -223,26 +254,33 @@ def auto_generate_observations(request: BuildAnchorsRequest) -> Dict[str, List[M
                 continue
             if not frame_path.exists():
                 continue
-            projection = pose_map.get(i) or pose_map.get(view_key_from_path(frame_path)) or pose_map.get(f"view_{i}")
+            view_id = view_key_from_path(frame_path)
+            projection = pose_map.get(view_id)
             if projection is None:
                 # 缺少该帧投影矩阵时跳过，避免生成不可三角化的观测。
                 continue
             try:
-                image = Image.open(frame_path).convert("RGB")
-                point = model_runtime.molmo_ground_point(image, prompt)
+                with Image.open(frame_path) as source:
+                    image = source.convert("RGB")
+                px, py, grounding_source = model_runtime.ground_control_point(image, prompt, control=control, spatial_description=spatial)
             except Exception:
                 continue
-            if point is None:
+            # Salience is only a UI fallback, not an identified control. It
+            # cannot provide the semantic correspondences required for 3D.
+            if grounding_source == "spatial_salience" or not all(math.isfinite(v) for v in (px, py)):
                 continue
             w, h = image.size
-            px = max(0.0, min(float(w - 1), float(point[0])))
-            py = max(0.0, min(float(h - 1), float(point[1])))
+            px = max(0.0, min(float(w - 1), float(px)))
+            py = max(0.0, min(float(h - 1), float(py)))
+            confidence = calibrate_point_confidence(image, (px, py))
+            projection_w, projection_h = image_sizes.get(view_id, (w, h))
+            px, py = px * projection_w / w, py * projection_h / h
             obs_list.append(
                 MultiViewObservation(
-                    view_id=f"view_{i}",
+                    view_id=view_id,
                     x=px,
                     y=py,
-                    confidence=calibrate_point_confidence(image, (px, py)),
+                    confidence=confidence,
                     projection_matrix=projection,
                 )
             )
@@ -251,7 +289,7 @@ def auto_generate_observations(request: BuildAnchorsRequest) -> Dict[str, List[M
     return result
 
 
-def load_projection_map(poses_url: Optional[str], frame_paths: List[str]) -> Dict[object, List[List[float]]]:
+def load_projection_map(poses_url: Optional[str], frame_paths: List[str], image_sizes: Optional[Dict[str, Tuple[int, int]]] = None) -> Dict[object, List[List[float]]]:
     # 键同时支持 view_id 和帧序号，便于不同命名方式下对齐。
     candidates: List[Path] = []
     if poses_url:
@@ -279,6 +317,10 @@ def load_projection_map(poses_url: Optional[str], frame_paths: List[str]) -> Dic
                 continue
             view_id = str(item.get("view_id") or f"view_{i}")
             mapping[view_id] = pm
+            if image_sizes is not None:
+                width, height = item.get("image_width"), item.get("image_height")
+                if isinstance(width, (int, float)) and isinstance(height, (int, float)) and math.isfinite(width) and math.isfinite(height) and width > 0 and height > 0:
+                    image_sizes[view_id] = (int(width), int(height))
             m = re.search(r"(\d+)$", view_id)
             if m:
                 mapping[int(m.group(1))] = pm

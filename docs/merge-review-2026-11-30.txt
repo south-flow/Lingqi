@@ -1,0 +1,64 @@
+灵启解物：原版核对与后端整合验收记录
+日期：2026-11-30
+
+一、源码来源与合并方式
+原版：桌面“仓颉杯/Project.zip/Project.zip”内 profile001-main/。
+新版本：https://github.com/south-flow/Lingqi.git
+上游提交：8cf57fb8ab0b8a346bf661bde3686985e6e3da79。
+Git HTTPS clone 两次连接被重置，因此从 GitHub 官方 codeload 下载 HEAD 源码；ZIP 注释提交号与 GitHub API 的 HEAD SHA 一致。
+逐文件 SHA-256 核对：130 个相同、50 个同路径修改、23 个新版新增。
+新版已经包含原版全部自研 Android/Python 业务源码，无旧版独有业务代码需要回灌。以新版为基底完成语义整合与修复，没有用旧版占位后端覆盖新版实现。
+2908 个原版独有项（未引用原型/演示媒体/上游训练示例等）及 1598 个缓存等排除项仍保存在原压缩包中，不属于本次可运行源码包。桌面文件未修改。
+完整比对清单位于工作区 migration_preflight/original_github_merge_manifest.json；接口与保留策略见 original_merge_inventory.txt。
+
+二、已修复
+1. Android 将控件定位归一化坐标转为视图像素，再与 COLMAP 投影矩阵进行三角化；相机宽高元数据随姿态输出，渲染和自动定位按相机坐标系缩放。
+2. 自动多视角定位使用配置的云端/本地定位方式；过滤重复视角、错误矩阵、退化解和相机后方点；失败不清空已有有效锚点。
+3. 模板预览不再合成相机观测并冒充实测锚点；界面明确显示示意位置。真实重建定位失败时不生成默认假锚点。
+4. WebSocket 图像与模型处理放入线程池，避免同步VLM调用阻塞其他连接。非法消息/图片、定位异常返回明确失败帧并保持连接。
+5. 同一session禁止多连接同时修改；限制未连接会话存活时间和总数量；重定位/切换目标/尺寸变化清理失效状态。
+6. 空mask不再伪造矩形；启动时不再固定声明FPS；返回实际处理耗时。VLM解析不把confidence或说明文字数字当坐标。
+7. 无检索证据不再回退首条说明书，不生成无关引用；LLM空响应/异常字段得到处理。图片/选框校验、JSON原子写入已补齐。
+8. 旧版重建接口改为实际生成模板文件并标记template、gaussian_count=0；新增安全下载接口，替换不存在的文件URL。
+9. 请求校验返回一致错误结构，不回显原始图片或密钥。说明书导入失败/超时会显示后端原因。
+10. 真机默认地址改为USB转发127.0.0.1，移除学长旧内网IP；模拟器仍使用10.0.2.2。
+
+三、验证
+后端回归：39 passed，含16个子测试。覆盖检索、LLM脏数据、三角化、文件下载、错误结构、WebSocket生命周期/异常恢复等。
+真实回环HTTP/WebSocket协议烟测：18/18通过；此轮显式禁用模型，只验证协议和降级行为。
+真实SAM2：使用本机已有官方sam2.1_hiera_large.pt在CPU/4线程执行合成按钮单帧分割，置信度0.91946、mask面积比例0.12360、16点轮廓，含冷启动耗时31.98秒。该数字不是设备数据集准确率。
+首轮模型WS烟测30秒等待不足，因此新增--frame-timeout参数。等待设为120秒后，真实SAM2+HTTP/WebSocket烟测18/18通过，包含连续两次分割和切换控件，首帧置信度0.989，16点轮廓。定位源为spatial_salience（基础模式显著性候选），不是语义控件识别验收。
+Android新增5项模型来源测试，但当前未找到可用JDK/Android SDK，尚未编译APK或运行JVM测试。
+OpenAPI已从当前后端重新导出。
+
+四、复现命令与环境
+推荐按README使用独立Python 3.11环境，不要把本机Conda测试栈直接复制到昇腾。
+python -m pip install -r techroute_backend/requirements-test.txt
+python -m pytest tests -q
+python -m techroute_backend.smoke_test --in-process --protocol-only
+有SAM2权重时配置SAM2_CKPT与匹配的SAM2_CFG，然后执行：
+python -m techroute_backend.smoke_test --in-process --frame-timeout 120
+真实控件定位/图片说明书需要在.env配置视觉模型，基础模式无密钥可以启动。
+
+本机测试使用Python 3.14.6、现有.local-deps的CPU Torch。Conda NumPy的MKL与Torch OpenMP发生冲突时，测试进程设置MKL_THREADING_LAYER=SEQUENTIAL解决；没有设置KMP_DUPLICATE_LIB_OK绕过。
+本机离线回归命令（在Lingqi目录）：
+$env:PYTHONPATH=(Resolve-Path '..\.local-deps').Path
+$env:TECHROUTE_LLM_API_KEY=''
+$env:TECHROUTE_DISABLE_MODEL_LOAD='1'
+$env:MKL_THREADING_LAYER='SEQUENTIAL'
+python -m pytest tests -q
+本机Windows受限执行环境不能正常运行部分回环网络测试，验收使用授权后的本地进程。
+
+五、仍需真实环境验收
+未调用硅基流动/华为云付费模型，未创建云实例、未购买资源；真实LLM、Molmo权重、PyCOLMAP照片重建、Android真机和摄像头连续跟踪未完整验收。
+CPU大模型约32秒冷启动不能称为实时性能；需要GPU/NPU或更小模型进一步测延迟。
+当前跟踪仍是单帧SAM2分割加局部图像块跟踪，并非SAM2视频记忆跟踪。
+3D为稀疏点云或明确标注的模板，不是完整3D Gaussian Splatting。
+登录/社区等外围页面仍是本地原型；部分条码返回预置演示知识，不可描述为官方设备知识库。
+当前后端主要面向本机/USB开发，尚未补齐生产账号鉴权与公网部署。AgentArts/昇腾接入是后续独立工作，本次不宣称已接入。
+没有发现并修复所有未知bug的保证，后续须用团队真实设备和说明书做验收。
+
+六、Git协作
+本地分支：codex/integrate-backend。未推送GitHub。
+由于Git传输失败，本地根提交为精确源码快照导入，并不具有上游Git历史，不能直接作为正常快进分支推送。
+随交付提供相对上游快照的backend-fixes.patch。团队在正常clone的上游提交8cf57fb8上新建分支后，先git apply --check，再git apply应用补丁，测试后提交PR。补丁与完整源代码包都不含密钥、权重或本机数据。

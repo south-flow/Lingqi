@@ -93,7 +93,9 @@ def export_model(model, frame_indices: dict[str, int]) -> tuple[dict, dict]:
         camera = model.cameras[image.camera_id]
         projection = camera.calibration_matrix() @ image.cam_from_world().matrix() @ model_to_world
         index = frame_indices[image.name]
-        views.append({"view_id": f"view_{index}", "frame_index": index, "projection_matrix": projection.tolist()})
+        views.append({"view_id": f"view_{index}", "frame_index": index,
+                      "image_width": camera.width, "image_height": camera.height,
+                      "projection_matrix": projection.tolist()})
     views.sort(key=lambda view: view["frame_index"])
 
     asset = {

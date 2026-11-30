@@ -622,7 +622,7 @@ private fun ModelingInterfaceScreen(
                     if (result != null) {
                         Text(
                             text = if (result.isTemplatePreview) {
-                                "模板预览 · ${result.gaussianCountText} · ${result.anchorCount} 个锚点"
+                                "模板预览 · ${result.gaussianCountText} · ${result.anchorCount} 个示意位置"
                             } else {
                                 "${result.gaussianCountText} · ${result.anchorCount} 个 3D 锚点"
                             },
@@ -657,7 +657,7 @@ private fun ModelingInterfaceScreen(
                         ) {
                             CircularProgressIndicator(color = Color(0xFF86EFAC))
                             Text(
-                                text = "正在生成 3D 资产并执行多视角三角化…",
+                                text = "正在处理拍摄视角并生成 3D 展示…",
                                 fontSize = 15.sp,
                                 color = Color.White.copy(alpha = 0.9f)
                             )
@@ -871,7 +871,7 @@ private fun ModelingInterfaceScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "最佳视角 Yaw ${activeAnchor.nbv.yaw.roundToInt()}° / Pitch ${activeAnchor.nbv.pitch.roundToInt()}° · 来源: ${if (activeAnchor.source == "triangulated") "多视角三角化" else "3D空间锚点"}",
+                                            text = "${if (activeAnchor.source == "template_preview") "模板推荐视角" else "推荐视角"} Yaw ${activeAnchor.nbv.yaw.roundToInt()}° / Pitch ${activeAnchor.nbv.pitch.roundToInt()}° · 来源: ${when (activeAnchor.source) { "triangulated" -> "实拍多视角三角化"; "template_preview" -> "模板示意位置（非实物测量）"; else -> "3D空间锚点" }}",
                                             color = Color(0xFF94A3B8),
                                             fontSize = 11.sp
                                         )

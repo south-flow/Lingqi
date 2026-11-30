@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import math
 import os
 import re
 import sys
@@ -80,6 +81,7 @@ molmo_model = None
 sam2_image_predictor = None
 sam2_video_predictor = None
 _sam2_lock = threading.Lock()
+_molmo_lock = threading.RLock()
 model_init_error = {"molmo2": "", "sam2": ""}
 
 
@@ -120,6 +122,11 @@ def check_local_molmo_files() -> None:
 
 
 def ensure_molmo_loaded() -> None:
+    with _molmo_lock:
+        _ensure_molmo_loaded()
+
+
+def _ensure_molmo_loaded() -> None:
     global molmo_processor, molmo_model
     if molmo_processor is not None and molmo_model is not None:
         return
@@ -169,6 +176,11 @@ def ensure_sam2_loaded() -> None:
 
 
 def molmo_ground_point(image: Image.Image, prompt: str) -> Optional[Tuple[float, float]]:
+    with _molmo_lock:
+        return _molmo_ground_point(image, prompt)
+
+
+def _molmo_ground_point(image: Image.Image, prompt: str) -> Optional[Tuple[float, float]]:
     ensure_molmo_loaded()
     messages = [{"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image", "image": image}]}]
     inputs = molmo_processor.apply_chat_template(
@@ -214,55 +226,44 @@ def encode_pil_jpeg_data_url(image: Image.Image, max_side: int = 768) -> str:
 
 
 def _parse_vlm_point(raw_text: str, width: int, height: int) -> Optional[Tuple[float, float]]:
-    if not raw_text:
+    """Read explicit coordinates only; confidence or prose numbers are not points."""
+    if not raw_text or width <= 0 or height <= 0:
         return None
     text = raw_text.strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start >= 0 and end > start:
-        try:
-            obj = json.loads(text[start : end + 1])
-            pt = obj.get("point_norm") or obj.get("point") or obj.get("center_norm")
-            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                nx, ny = float(pt[0]), float(pt[1])
-                if nx > 1.0 or ny > 1.0:
-                    if nx <= 1000.0 and ny <= 1000.0 and width > 0 and height > 0:
-                        # 兼容部分模型输出的 0-1000 归一化坐标与像素坐标。
-                        if max(nx, ny) > max(width, height):
-                            nx, ny = nx / 1000.0, ny / 1000.0
-                        else:
-                            return (
-                                max(0.0, min(float(max(0, width - 1)), nx)),
-                                max(0.0, min(float(max(0, height - 1)), ny)),
-                            )
-                return (
-                    max(0.0, min(float(max(0, width - 1)), nx * width)),
-                    max(0.0, min(float(max(0, height - 1)), ny * height)),
-                )
-            bbox = obj.get("bbox_norm") or obj.get("bbox")
-            if isinstance(bbox, (list, tuple)) and len(bbox) >= 4:
-                cx = 0.5 * (float(bbox[0]) + float(bbox[2]))
-                cy = 0.5 * (float(bbox[1]) + float(bbox[3]))
-                if cx <= 1.0 and cy <= 1.0:
-                    cx *= width
-                    cy *= height
-                return (
-                    max(0.0, min(float(max(0, width - 1)), cx)),
-                    max(0.0, min(float(max(0, height - 1)), cy)),
-                )
-        except Exception:
-            pass
-    parsed = parse_first_point(text)
-    if parsed is None:
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
         return None
-    px, py = parsed
-    if 0.0 <= px <= 1.0 and 0.0 <= py <= 1.0:
-        px *= width
-        py *= height
-    return (
-        max(0.0, min(float(max(0, width - 1)), px)),
-        max(0.0, min(float(max(0, height - 1)), py)),
-    )
+    try:
+        obj = json.loads(text[start : end + 1])
+        if not isinstance(obj, dict):
+            return None
+        for key in ("point_norm", "center_norm", "point", "bbox_norm", "bbox"):
+            if key not in obj:
+                continue
+            values = obj[key]
+            expected = 4 if key.startswith("bbox") else 2
+            if not isinstance(values, (list, tuple)) or len(values) != expected:
+                return None
+            if any(isinstance(v, bool) or not isinstance(v, (int, float))
+                   or not math.isfinite(v) for v in values):
+                return None
+            normalized = key.endswith("_norm") or (key == "point" and all(0 <= v <= 1 for v in values))
+            max_x, max_y = (1.0, 1.0) if normalized else (float(width - 1), float(height - 1))
+            if any(not 0 <= value <= (max_x if i % 2 == 0 else max_y)
+                   for i, value in enumerate(values)):
+                return None
+            if expected == 4:
+                if values[0] >= values[2] or values[1] >= values[3]:
+                    return None
+                x, y = (values[0] + values[2]) / 2, (values[1] + values[3]) / 2
+            else:
+                x, y = values
+            if normalized:
+                x, y = x * width, y * height
+            return min(float(width - 1), float(x)), min(float(height - 1), float(y))
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return None
 
 
 def cloud_vlm_ground_point(
@@ -410,6 +411,8 @@ def sam2_segment_with_point(
     if extra_points:
         for p in extra_points[:9]:
             pts.append(p)
+    if any(not math.isfinite(float(value)) for p in pts for value in p):
+        raise ValueError("Point coordinates must be finite.")
     clamped = [
         [
             max(0.0, min(float(max(0, w - 1)), float(px))),
@@ -427,9 +430,16 @@ def sam2_segment_with_point(
             point_labels=input_labels,
             multimask_output=True,
         )
+    scores = np.asarray(scores).reshape(-1)
+    if len(scores) == 0 or not np.all(np.isfinite(scores)):
+        raise ValueError("SAM2 returned invalid confidence scores.")
     best_idx = int(np.argmax(scores))
     best_mask = (masks[best_idx] > 0).astype(np.uint8)
+    if best_mask.shape != (h, w):
+        raise ValueError("SAM2 mask dimensions do not match the frame.")
     best_score = float(np.clip(scores[best_idx], 0.0, 1.0))
+    if not np.any(best_mask):
+        best_score = 0.0
     return best_mask, best_score
 
 
@@ -450,27 +460,14 @@ def extract_mask_geometry(mask: np.ndarray, fallback_point: Tuple[float, float])
     if len(xs) == 0:
         cx = max(0.0, min(safe_w - 1.0, float(fallback_point[0])))
         cy = max(0.0, min(safe_h - 1.0, float(fallback_point[1])))
-        half_w = max(2.0, safe_w * 0.06)
-        half_h = max(2.0, safe_h * 0.06)
-        x1 = max(0.0, cx - half_w)
-        x2 = min(safe_w, cx + half_w)
-        y1 = max(0.0, cy - half_h)
-        y2 = min(safe_h, cy + half_h)
-        nx1, ny1, nx2, ny2 = x1 / safe_w, y1 / safe_h, x2 / safe_w, y2 / safe_h
-        polygon = [
-            [round(nx1, 4), round(ny1, 4)],
-            [round(nx2, 4), round(ny1, 4)],
-            [round(nx2, 4), round(ny2, 4)],
-            [round(nx1, 4), round(ny2, 4)],
-        ]
         return {
             "center_x": cx,
             "center_y": cy,
             "center_norm_x": cx / safe_w,
             "center_norm_y": cy / safe_h,
             "area_ratio": 0.0,
-            "bbox_norm": [round(nx1, 4), round(ny1, 4), round(nx2, 4), round(ny2, 4)],
-            "polygon_norm": polygon,
+            "bbox_norm": [],
+            "polygon_norm": [],
             "image_width": int(w),
             "image_height": int(h),
         }
