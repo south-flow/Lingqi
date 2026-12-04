@@ -11,13 +11,18 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_DIRS = (
-    "app/src/", "contracts/", "gradle/", "techroute_backend/", "sam2-main/sam2/", "examples/", "tests/",
+    "app/src/", "contracts/", "gradle/", "techroute_backend/", "sam2-main/sam2/", "examples/", "tests/", "agentarts/", "eval/", "deploy/",
 )
 SOURCE_FILES = {
     ".gitignore", "README.md", "LICENSE", "NOTICE", "Start-Backend.cmd", "build.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat",
     "settings.gradle.kts", "app/build.gradle.kts", "app/proguard-rules.pro", "sam2-main/LICENSE", "sam2-main/LICENSE_cctorch",
     "docs/release-review.md", "scripts/prepare-release.py",
     "docs/merge-review-2026-11-30.txt", "docs/topic2-review-2026-11-30.txt", "docs/agentarts-topic2-setup.txt",
+    "docs/feature-audit-topic2-2026-12-02.txt", "scripts/verify_agentarts_live.py",
+    "scripts/export_agent_tools.py", "scripts/eval_retrieval.py", "Start-Backend-WiFi.cmd",
+    "scripts/export_knowledge.py", "scripts/eval_local_workflow.py", ".dockerignore",
+    "scripts/eval_backend_answers.py",
+    "docs/local-agent-implementation-2026-12-02.txt",
 }
 PRIVATE_SUFFIXES = {".apk", ".aab", ".jks", ".keystore", ".pt", ".pth", ".safetensors", ".ckpt", ".bin", ".pyc"}
 

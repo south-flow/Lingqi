@@ -1,0 +1,10 @@
+2026-12-02 实机验收阶段记录
+主APK和测试APK更新安装成功，保留原应用数据。
+手机图片说明书生成→生产导入适配器→问答：LiveAppFlowTest 1/1通过，44.09秒。Wi-Fi固定旧地址探测失败，使用USB转发，不能计作Wi-Fi通过。
+新贴图模型5488792d-de25-499e-92bb-9c0d0387a30a：DenseModelDeviceTest首次Activity未前台启动失败；显式前台启动后1/1通过，9.61秒，覆盖实体与点云显示。实际截图已查看，贴图可见；未观测底面仍开放。
+正常App首页/个人页/帮助已检查。历史旧模型098d295f成功打开，补拍按钮进入相机页面，沿用转台模式。旧历史模型不会自动升级为新贴图模型。
+相机页uiautomator未获取空闲状态，返回旧XML不作为新页面证据；使用实际截图final-phone-supplement.png确认补拍入口。
+尚待：清晰目标下实时视觉、新一轮补拍生成、脱离USB的Wi-Fi连接。不能宣称全流程全部通过。
+证据：final-phone-manual.log、final-phone-model.log、final-phone-model-retry.log、final-phone-textured-model.png、final-phone-supplement.png。
+
+旧照片复测：原127张照片，转台模式完整重跑。任务9fb3c417-dc44-408c-9841-821ae3e37333成功，约440.7秒。48注册视角，5个原照片贴图平面，32370个导出点。模型与预览HTTP下载通过。六方向渲染人工查看，正/侧面中央没有看到原先的镂空；边缘仍存在误差，未观测底面未补造，不能称全闭合扫描。没有新拍摄，也没有将本次结果宣称已在手机验收。证据saved-final-test.log、saved-final-api-result.json、saved-final-views.jpg。原照片与旧模型保留。

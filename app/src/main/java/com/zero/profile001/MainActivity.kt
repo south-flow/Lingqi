@@ -1,5 +1,7 @@
 package com.zero.profile001
 
+import com.zero.profile001.ui.theme.LingqiColors
+
 /** 应用主入口：负责全局导航、统一 API 调用封装与跨模块状态衔接。 */
 
 import android.Manifest
@@ -133,6 +135,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -189,6 +192,8 @@ import com.zero.profile001.tech.RealtimeGuideStartResult
 import com.zero.profile001.tech.StructuredControl
 import com.zero.profile001.tech.StructuredManualKnowledge
 import com.zero.profile001.tech.TechRouteConfig
+import com.zero.profile001.tech.AccountSession
+import com.zero.profile001.tech.AccountApi
 import com.zero.profile001.tech.TechRouteKnowledgeStore
 import com.zero.profile001.tech.TechRouteService
 import com.zero.profile001.tech.ThreeDModelingResult
@@ -272,19 +277,45 @@ private val AppScreenSaver = listSaver<AppScreen, Int>(
 @Composable
 fun AppRoot() {
     val context = LocalContext.current
-    val store = remember(context) { LocalAppStore(context) }
+    val store = remember(context, AccountSession.current?.id) { LocalAppStore(context) }
+    val sessionScope = rememberCoroutineScope()
     var currentScreen by rememberSaveable(stateSaver = AppScreenSaver) {
-        mutableStateOf(AppScreen.Home)
+        mutableStateOf(AppScreen.Login)
     }
     var selectedCommunityPost by remember { mutableStateOf<CommunityPost?>(null) }
     var scanBackTarget by rememberSaveable(stateSaver = AppScreenSaver) {
         mutableStateOf(AppScreen.Manual)
     }
-    var myDevices by remember { mutableStateOf(store.getDevices()) }
-    var isLoggedIn by rememberSaveable { mutableStateOf(false) }
+    var myDevices by remember(store) { mutableStateOf(store.getDevices()) }
+    val isLoggedIn = AccountSession.isActive
     var openLoadedManual by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    // Gate the entire navigation tree, including restored routes, until entry completes.
+    if (!isLoggedIn || currentScreen == AppScreen.Login) {
+        Scaffold(containerColor = LingqiColors.Background) { padding ->
+            Box(Modifier.padding(padding)) {
+                LoginScreen(
+                    onBack = {
+                        generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+                            .filterIsInstance<Activity>().firstOrNull()?.finish()
+                    },
+                    onLoginSuccess = {
+                        currentScreen = AppScreen.Home
+                    }
+                )
+            }
+        }
+        return
+    }
+
+    LaunchedEffect(AccountSession.current) {
+        AccountSession.current?.let {
+            delay(((it.expiresAt - System.currentTimeMillis() / 1000) * 1000).coerceAtLeast(0))
+            AccountSession.clear()
+        }
+    }
+
+    LaunchedEffect(store) {
         if (TechRouteKnowledgeStore.latestKnowledge == null) {
             store.getLatestDeviceKnowledge()?.let {
                 TechRouteKnowledgeStore.latestKnowledge = it.knowledge
@@ -307,7 +338,7 @@ fun AppRoot() {
     }
 
     Scaffold(
-        containerColor = Color(0xFFE8F5E9),
+        containerColor = LingqiColors.Soft,
         bottomBar = {
             if (currentScreen != AppScreen.Realtime) {
                 BottomNavigationBar(
@@ -367,6 +398,7 @@ fun AppRoot() {
                 )
 
                 AppScreen.Community -> CommunityScreen(
+                    onBack = { currentScreen = AppScreen.Home },
                     isLoggedIn = isLoggedIn,
                     onLoginRequired = { currentScreen = AppScreen.Login },
                     onPostClick = { post ->
@@ -386,6 +418,7 @@ fun AppRoot() {
                         )
                     } else {
                         CommunityScreen(
+                            onBack = { currentScreen = AppScreen.Home },
                             isLoggedIn = isLoggedIn,
                             onLoginRequired = { currentScreen = AppScreen.Login },
                             onPostClick = { clicked ->
@@ -397,11 +430,22 @@ fun AppRoot() {
                 }
 
                 AppScreen.Messages -> MessagesScreen(
+                    onBack = { currentScreen = AppScreen.Home },
                     isLoggedIn = isLoggedIn,
                     onLoginRequired = { currentScreen = AppScreen.Login }
                 )
 
                 AppScreen.Profile -> ProfileScreen(
+                    onExitSession = {
+                        val account = AccountSession.current
+                        AccountSession.clear()
+                        if (account != null) sessionScope.launch {
+                            withContext(Dispatchers.IO) { runCatching { AccountApi.logout(account) } }
+                        }
+                        currentScreen = AppScreen.Login
+                        selectedCommunityPost = null
+                    },
+                    onBack = { currentScreen = AppScreen.Home },
                     onMyDevicesClick = { currentScreen = AppScreen.MyDevices },
                     onHistoryClick = { currentScreen = AppScreen.History },
                     myDeviceCount = myDevices.size,
@@ -410,10 +454,9 @@ fun AppRoot() {
                 )
 
                 AppScreen.Login -> LoginScreen(
-                    onBack = { currentScreen = AppScreen.Profile },
+                    onBack = { currentScreen = AppScreen.Home },
                     onLoginSuccess = {
-                        isLoggedIn = true
-                        currentScreen = AppScreen.Profile
+                        currentScreen = AppScreen.Home
                     }
                 )
 
@@ -872,80 +915,33 @@ fun buildRealtimeContextSummary(
 }
 
 @Composable
-fun BottomNavigationBar(
-    currentScreen: AppScreen,
-    onNavigate: (AppScreen) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .shadow(4.dp, RoundedCornerShape(28.dp))
-            .background(Color.White, RoundedCornerShape(28.dp))
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        
-        NavigationItem(
-            icon = Icons.Default.Home,
-            label = "首页",
-            isSelected = currentScreen == AppScreen.Home,
-            onClick = { onNavigate(AppScreen.Home) }
-        )
-        
-        
-        NavigationItem(
-            icon = Icons.Default.People,
-            label = "社区",
-            isSelected = currentScreen == AppScreen.Community,
-            onClick = { onNavigate(AppScreen.Community) }
-        )
-        
-        
-        NavigationItem(
-            icon = Icons.Default.Notifications,
-            label = "消息",
-            isSelected = currentScreen == AppScreen.Messages,
-            onClick = { onNavigate(AppScreen.Messages) }
-        )
-        
-        
-        NavigationItem(
-            icon = Icons.Default.Person,
-            label = "我的",
-            isSelected = currentScreen == AppScreen.Profile,
-            onClick = { onNavigate(AppScreen.Profile) }
-        )
+fun BottomNavigationBar(currentScreen: AppScreen, onNavigate: (AppScreen) -> Unit) {
+    val selected = when (currentScreen) {
+        AppScreen.Community, AppScreen.CommunityDetail -> AppScreen.Community
+        AppScreen.Messages -> AppScreen.Messages
+        AppScreen.Profile, AppScreen.Login, AppScreen.MyDevices -> AppScreen.Profile
+        else -> AppScreen.Home
     }
-}
-
-@Composable
-fun NavigationItem(
-    icon: ImageVector,
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val fg = if (isSelected) Color(0xFF4CAF50) else Color(0xFF9E9E9E)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(20.dp)
-        )
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            color = fg
-        )
+    androidx.compose.material3.NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
+        listOf(
+            Triple(AppScreen.Home, Icons.Default.Home, "首页"),
+            Triple(AppScreen.Community, Icons.Default.People, "社区"),
+            Triple(AppScreen.Messages, Icons.Default.Notifications, "消息"),
+            Triple(AppScreen.Profile, Icons.Default.Person, "我的")
+        ).forEach { (destination, icon, label) ->
+            NavigationBarItem(
+                selected = selected == destination, onClick = { onNavigate(destination) },
+                icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(23.dp)) },
+                label = { Text(label, fontSize = 12.sp, fontWeight = if (selected == destination) FontWeight.SemiBold else FontWeight.Normal) },
+                colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                    selectedIconColor = com.zero.profile001.ui.theme.LingqiColors.Primary,
+                    selectedTextColor = com.zero.profile001.ui.theme.LingqiColors.Primary,
+                    indicatorColor = com.zero.profile001.ui.theme.LingqiColors.Soft,
+                    unselectedIconColor = com.zero.profile001.ui.theme.LingqiColors.Muted,
+                    unselectedTextColor = com.zero.profile001.ui.theme.LingqiColors.Muted
+                )
+            )
+        }
     }
 }
 
@@ -959,7 +955,7 @@ fun ChatMessageBubble(message: ChatMessage) {
             modifier = Modifier
                 .widthIn(max = 260.dp)
                 .background(
-                    color = if (message.fromUser) Color(0xFF4CAF50) else Color(0xFFF5F5F5),
+                    color = if (message.fromUser) LingqiColors.Primary else LingqiColors.Background,
                     shape = RoundedCornerShape(
                         topStart = 20.dp,
                         topEnd = 20.dp,
@@ -982,7 +978,8 @@ fun ChatMessageBubble(message: ChatMessage) {
 @Composable
 fun MessagesScreen(
     isLoggedIn: Boolean = false,
-    onLoginRequired: () -> Unit = {}
+    onLoginRequired: () -> Unit = {},
+    onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val store = remember(context) { LocalAppStore(context) }
@@ -1002,10 +999,11 @@ fun MessagesScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .background(Color(0xFFF5F5F5))
+                .background(LingqiColors.Background)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            com.zero.profile001.ui.util.PageBackHeader(onBack)
             
             Box(
                 modifier = Modifier
@@ -1013,7 +1011,7 @@ fun MessagesScreen(
                     .shadow(8.dp, RoundedCornerShape(20.dp))
                     .background(
                         brush = Brush.verticalGradient(
-                            colors = listOf(Color(0xFF4CAF50), Color(0xFF388E3C))
+                            colors = listOf(LingqiColors.Primary, LingqiColors.Deep)
                         ),
                         shape = RoundedCornerShape(20.dp)
                     )
@@ -1076,7 +1074,7 @@ fun MessagesScreen(
                 ) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
-                        color = Color(0xFF4CAF50),
+                        color = LingqiColors.Primary,
                         strokeWidth = 2.dp
                     )
                     Text(
@@ -1117,7 +1115,7 @@ fun MessagesScreen(
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(22.dp),
-                                color = Color(0xFF4CAF50),
+                                color = LingqiColors.Primary,
                                 strokeWidth = 2.dp
                             )
                         }
@@ -1132,7 +1130,7 @@ fun MessagesScreen(
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Color.White,
-                                    contentColor = Color(0xFF4CAF50)
+                                    contentColor = LingqiColors.Primary
                                 ),
                                 shape = RoundedCornerShape(999.dp),
                                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
@@ -1168,7 +1166,7 @@ fun MessagesScreen(
                     onClick = onLoginRequired,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF4CAF50),
+                        containerColor = LingqiColors.Primary,
                         contentColor = Color.White
                     )
                 ) {
@@ -1207,13 +1205,13 @@ private fun MessageCard(message: InboxMessage) {
     val unread = message.unread
 
     val (icon, accent) = when (type) {
-        "system" -> Icons.Default.Security to Color(0xFF388E3C)
+        "system" -> Icons.Default.Security to LingqiColors.Deep
         "service" -> Icons.Default.Help to Color(0xFF2E7D32)
-        "group" -> Icons.Default.People to Color(0xFF4CAF50)
-        "expert" -> Icons.Default.Person to Color(0xFF43A047)
-        "activity" -> Icons.Default.Star to Color(0xFF4CAF50)
-        "user" -> Icons.Default.Person to Color(0xFF4CAF50)
-        else -> Icons.Default.Notifications to Color(0xFF4CAF50)
+        "group" -> Icons.Default.People to LingqiColors.Primary
+        "expert" -> Icons.Default.Person to LingqiColors.Primary
+        "activity" -> Icons.Default.Star to LingqiColors.Primary
+        "user" -> Icons.Default.Person to LingqiColors.Primary
+        else -> Icons.Default.Notifications to LingqiColors.Primary
     }
 
     Box(
@@ -1251,20 +1249,20 @@ private fun MessageCard(message: InboxMessage) {
                         text = name,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF424242),
+                        color = LingqiColors.Ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = time,
                         fontSize = 11.sp,
-                        color = Color(0xFF9E9E9E)
+                        color = LingqiColors.Muted
                     )
                 }
                 Text(
                     text = content,
                     fontSize = 12.sp,
-                    color = Color(0xFF757575),
+                    color = LingqiColors.Muted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     lineHeight = 16.sp
@@ -1277,7 +1275,7 @@ private fun MessageCard(message: InboxMessage) {
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .size(8.dp)
-                    .background(Color(0xFF4CAF50), CircleShape)
+                    .background(LingqiColors.Primary, CircleShape)
             )
         }
     }

@@ -367,6 +367,22 @@ def build_procedural_3d_asset(
     }
 
 
+def write_ply_asset(path: Path, asset: Dict[str, Any]) -> None:
+    """Export real surface connectivity, retaining point-only legacy support."""
+    triangles = asset.get('triangles', [])
+    if not triangles:
+        return write_ply_point_cloud(path, asset['point_cloud'])
+    points = asset['point_cloud']
+    with path.open('w', encoding='ascii') as f:
+        f.write('ply\nformat ascii 1.0\nelement vertex %d\n' % len(points))
+        f.write('property float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\n')
+        f.write('element face %d\nproperty list uchar int vertex_indices\nend_header\n' % len(triangles))
+        for p in points:
+            f.write(' '.join(str(p[k]) for k in ('x','y','z','r','g','b'))+'\n')
+        for triangle in triangles:
+            f.write('3 '+' '.join(map(str,triangle))+'\n')
+
+
 def write_ply_point_cloud(path: Path, point_cloud: List[Dict[str, Any]]) -> None:
     lines = [
         "ply",
@@ -509,11 +525,27 @@ def render_asset_preview_png(
             z_sum += rz
         avg_z = z_sum / len(verts)
         col = tuple(int(c) for c in face.get("color", [180, 190, 200])[:3])
-        projected_faces.append((avg_z, pts_2d, col))
+        projected_faces.append((avg_z, pts_2d, col, face.get('label') in ('observed_surface','photo_planar_surface'),face))
 
     projected_faces.sort(key=lambda item: item[0])
-    for _, pts_2d, col in projected_faces:
-        draw.polygon(pts_2d, fill=col, outline=(30, 41, 59))
+    for _, pts_2d, col, measured, face in projected_faces:
+        if 'texture_index' in face and asset.get('textures'):
+            import base64
+            import cv2
+            import numpy as np
+            payload=asset['textures'][face['texture_index']]['data_url'].split(',',1)[1]
+            texture=cv2.imdecode(np.frombuffer(base64.b64decode(payload),np.uint8),cv2.IMREAD_COLOR)[:,:,::-1]
+            source=np.asarray(face['texture_anchor_uv'],np.float32)
+            destination=np.asarray([_project_point_screen(v,yaw_deg,pitch_deg,width,height,scale)[:2]
+                                    for v in face['texture_anchors']],np.float32)
+            H=cv2.getPerspectiveTransform(source,destination)
+            warped=cv2.warpPerspective(texture,H,(width,height),borderMode=cv2.BORDER_REPLICATE)
+            mask=np.zeros((height,width),np.uint8)
+            cv2.fillConvexPoly(mask,np.rint(pts_2d).astype(np.int32),255)
+            canvas=np.asarray(img).copy();canvas[mask>0]=warped[mask>0]
+            img=Image.fromarray(canvas);draw=ImageDraw.Draw(img)
+        else:
+            draw.polygon(pts_2d, fill=col, outline=None if measured else (30, 41, 59))
 
     if not projected_faces:
         projected_points = []

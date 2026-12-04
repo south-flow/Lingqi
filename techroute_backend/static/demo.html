@@ -1,17 +1,48 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>灵启 · 说明书智能体演示</title>
-<style>body{font:16px system-ui;max-width:850px;margin:40px auto;padding:0 20px;background:#f4f8f6;color:#16382a}textarea,input{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border:1px solid #afc5b9;border-radius:8px}button{background:#216b4b;color:white;border:0;padding:12px 20px;border-radius:8px;margin:8px 0}button:disabled{opacity:.5}pre{white-space:pre-wrap;word-break:break-word;background:white;padding:20px;border-radius:12px}small{color:#486456}</style>
-<h1>灵启 · 说明书智能体</h1><p id="status">正在检测后端…</p>
-<label>设备名称<input id="name" value="验收测试设备"></label>
-<label>说明书原文<textarea id="manual" rows="5">测试设备说明书：按下电源键开启设备。按下定时键调整预约时间。清洁前请断开电源。</textarea></label>
+<title>灵启 · 智能体演示与证据</title>
+<style>body{font:16px system-ui;margin:24px;background:#f4f8f6;color:#16382a}main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}section{background:white;border-radius:12px;padding:18px}textarea,input{box-sizing:border-box;width:100%;padding:10px;margin:8px 0}button{background:#216b4b;color:white;border:0;padding:10px;border-radius:6px;margin:4px}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere}article{border-top:1px solid #ccc;padding:12px 0}small{color:#486456}@media(max-width:900px){main{grid-template-columns:1fr}}</style>
+<h1>灵启 · 说明书智能体</h1><p id="status" role="status">正在检测后端…</p>
+<section><h2>账号登录</h2><label>用户名<input id="loginuser" autocomplete="username" maxlength="32"></label><label>密码<input id="loginpass" type="password" autocomplete="current-password" maxlength="128"></label><button id="accountlogin">登录</button><button id="accountregister">注册</button><button id="accountlogout">退出登录</button><p id="accountstatus" role="status">登录后使用团队共享工作区。账号与 App 通用。</p></section>
+<label>后端访问令牌（仅启用鉴权时填写，不是模型密钥）<input id="access" type="password" autocomplete="off"></label><button id="refresh">刷新连接状态</button><main><section><h2>输入与演示场景</h2>
+<label>设备名称<input id="name" value="演示测试设备"></label>
+<label>说明书原文<textarea id="manual" rows="6">测试设备说明书：按下电源键开启设备。按下定时键调整预约时间。清洁前请断开电源。</textarea></label>
 <button id="ingest">导入说明书</button><p id="device"></p>
 <label>问题<input id="query" value="如何调整预约时间？"></label><button id="ask" disabled>提问</button>
-<pre id="answer">导入后可以提问。回答来源、参考证据与云端执行编号会显示在这里。</pre>
-<small>本页展示实际后端返回结果。未配置并发布 AgentArts 工作流时，仅能验证本地流程。</small>
+<details><summary>本地角色编排与视觉工具</summary>
+<label>条码（可选）<input id="devicecode" placeholder="已导入设备的条码或完整设备名"></label>
+<label>目标图片（可选，不超过5MB）<input type="file" id="imagefile" accept="image/*"></label>
+<label>目标点 X（0–1）<input type="number" id="pointx" min="0" max="1" step="0.01" placeholder="必填于图片分割"></label>
+<label>目标点 Y（0–1）<input type="number" id="pointy" min="0" max="1" step="0.01"></label>
+<label><input type="checkbox" id="offline" style="width:auto">仅检索，不调用大模型（用于降级演示）</label>
+<button id="workflow">运行本地完整流程</button><p>此入口运行本地编排，不代表华为云运行。提供图片时需填写归一化目标点。</p></details>
+<p>固定场景（先导入上面的测试说明书）：</p><button id="normal" disabled>预约问题</button><button id="unrelated" disabled>无关问题</button><button id="barcode">未知条码</button>
+<small>测试说明书仅用于演示。当前服务是否使用 AgentArts，以本次实际回执为准。</small></section>
+<section><h2>实际执行轨迹</h2><pre id="trace">尚未调用。后端步骤与云端执行记录分别标记，不模拟多 Agent 活动。</pre></section>
+<section><h2>答案与参考证据</h2><pre id="answer">导入后可以提问。</pre><div id="evidence"></div><button id="export" disabled>导出本次回执</button></section></main>
 <script>
-const $=id=>document.getElementById(id);let manualId='';
-async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok||!j.success)throw Error(j.error?.message||'请求失败');return j.data}
-api('/healthy').then(d=>{$('status').textContent=d.agentarts?.selected?(d.agentarts.configured?'已选择 AgentArts；真实调用结果以提问回执为准':'已选择 AgentArts，尚缺调用配置'):'当前使用本地检索 / 原有模型，尚未接通 AgentArts'}).catch(e=>$('status').textContent=e.message);
-$('ingest').onclick=async()=>{$('ingest').disabled=true;$('ask').disabled=true;manualId='';try{const job=await api('/v2/manual/ingest',{display_name:$('name').value,pdf_text:$('manual').value,mime_type:'text/plain',use_llm:false});let done=false;for(let i=0;i<90;i++){await new Promise(r=>setTimeout(r,1000));const s=await api('/v2/tasks/'+job.task_id);if(s.status==='failed')throw Error(s.error||'解析失败');if(s.status==='succeeded'){manualId=s.result.manual_id;done=true;break}}if(!done)throw Error('解析超时，请重试');$('device').textContent='说明书已导入：'+manualId;$('ask').disabled=false}catch(e){$('device').textContent=e.message}finally{$('ingest').disabled=false}};
-$('ask').onclick=async()=>{$('ask').disabled=true;$('answer').textContent='正在回答…';try{const d=await api('/v2/manual/rag/query',{manual_id:manualId,query:$('query').value});$('answer').textContent=d.answer+'\n\n来源：'+d.provider+'\n'+(d.execution_id?'云端执行编号：'+d.execution_id+'\n':'')+'参考证据：\n'+JSON.stringify(d.evidence||d.citations, null,2)}catch(e){$('answer').textContent=e.message}finally{$('ask').disabled=false}};
+const $=id=>document.getElementById(id);let manualId='',receipt=null,busy=false;
+function setBusy(value){busy=value;for(const id of ['ingest','barcode','workflow'])$(id).disabled=value;for(const id of ['ask','normal','unrelated'])$(id).disabled=value||!manualId;}
+async function api(path,body){const c=new AbortController(),timer=setTimeout(()=>c.abort(),60000);try{const r=await fetch(path,{signal:c.signal,...(body?{method:'POST',headers:{'Content-Type':'application/json',...($('access').value?{'Authorization':'Bearer '+$('access').value}:{})},body:JSON.stringify(body)}:{headers:($('access').value?{'Authorization':'Bearer '+$('access').value}:{})})});const j=await r.json();if(!r.ok||!j.success)throw Error(j.error?.message||'请求失败');return j.data}finally{clearTimeout(timer)}}
+function reset(){receipt=null;$('export').disabled=true;$('evidence').replaceChildren();$('trace').textContent='请求已发出，等待真实响应…';}
+function refreshStatus(){api('/healthy').then(d=>{$('status').textContent=d.agentarts?.selected?(d.agentarts.configured?'已选择 AgentArts；配置存在不代表真实调用通过':'已选择 AgentArts，但缺少调用配置'):'当前为本地后端模式，可调用已配置模型；未使用 AgentArts'}).catch(e=>$('status').textContent=e.message);}
+$('refresh').onclick=refreshStatus;refreshStatus();
+async function accountAction(register){
+ const host=location.hostname, parts=host.split('.').map(Number);
+ const local=host==='localhost'||host==='[::1]'||(parts.length===4&&parts.every(n=>Number.isInteger(n)&&n>=0&&n<=255)&&(parts[0]===127||parts[0]===10||(parts[0]===192&&parts[1]===168)||(parts[0]===172&&parts[1]>=16&&parts[1]<=31)));
+ if(location.protocol!=='https:'&&!local){$('accountstatus').textContent='公网账号登录请使用 HTTPS。';return}
+ $('accountlogin').disabled=true;$('accountregister').disabled=true;
+ try{const d=await api('/v2/auth/'+(register?'register':'login'),{username:$('loginuser').value.trim(),password:$('loginpass').value});
+ $('loginpass').value='';if(register){$('accountstatus').textContent='注册成功，请登录。'}else{$('access').value=d.access_token;$('accountstatus').textContent='已登录：'+d.user.username;refreshStatus()}}
+ catch(e){$('accountstatus').textContent=e.message}finally{$('accountlogin').disabled=false;$('accountregister').disabled=false}
+}
+$('accountlogin').onclick=()=>accountAction(false);$('accountregister').onclick=()=>accountAction(true);
+$('accountlogout').onclick=async()=>{try{await api('/v2/auth/logout',{})}catch(e){}finally{$('access').value='';$('loginpass').value='';manualId='';reset();setBusy(false);$('answer').textContent='';$('accountstatus').textContent='已退出登录';refreshStatus()}};
+
+$('ingest').onclick=async()=>{if(busy)return;manualId='';setBusy(true);reset();try{const job=await api('/v2/manual/ingest',{display_name:$('name').value,pdf_text:$('manual').value,mime_type:'text/plain',use_llm:false});for(let i=0;i<90;i++){await new Promise(r=>setTimeout(r,1000));const s=await api('/v2/tasks/'+job.task_id);if(s.status==='failed')throw Error(s.error||'解析失败');if(s.status==='succeeded'){manualId=s.result.manual_id;break}}if(!manualId)throw Error('解析超时，请查看后端任务后再重试');$('device').textContent='已导入：'+manualId;$('trace').textContent='说明书解析与本地索引完成';$('answer').textContent='可以提问。'}catch(e){$('device').textContent=e.message;$('trace').textContent='导入未完成'}finally{setBusy(false)}};
+function render(d){receipt=d;$('export').disabled=false;$('answer').textContent=d.answer+'\n\n来源：'+d.provider+(d.fallback_reason?'\n回退原因：'+d.fallback_reason:'');$('trace').textContent=JSON.stringify({request_id:d.request_id,local_run_id:d.local_run_id,execution_id:d.execution_id||null,latency_ms:d.latency_ms,steps:d.trace||[],vision:d.vision||null},null,2);for(const e of (d.evidence||d.citations||[])){const card=document.createElement('article');card.textContent=(e.page_no>0?'第 '+e.page_no+' 页':'页码未知')+' · '+(e.chunk_id||e.id||'')+'\n'+(e.text||e.control||'');$('evidence').append(card)}}
+async function ask(){if(busy||!manualId)return;setBusy(true);reset();$('answer').textContent='正在回答…';try{render(await api('/v2/manual/rag/query',{manual_id:manualId,query:$('query').value}))}catch(e){$('answer').textContent=e.message;$('trace').textContent='请求失败；未生成成功回执'}finally{setBusy(false)}}
+$('workflow').onclick=async()=>{if(busy)return;setBusy(true);reset();try{const payload={query:$('query').value,manual_id:manualId,barcode:$('devicecode').value,use_model:!$('offline').checked};const file=$('imagefile').files[0];if(file){if(file.size>5000000)throw Error('图片超过5MB，请缩小后再试');if(!$('pointx').value||!$('pointy').value)throw Error('请填写目标点X/Y');payload.point_x=Number($('pointx').value);payload.point_y=Number($('pointy').value);payload.image_b64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('图片读取失败'));reader.readAsDataURL(file)})}render(await api('/v2/agent/run',payload))}catch(e){$('answer').textContent=e.message;$('trace').textContent='本地流程未完成'}finally{setBusy(false)}};
+$('ask').onclick=ask;$('normal').onclick=()=>{$('query').value='如何调整预约时间？';ask()};$('unrelated').onclick=()=>{$('query').value='火星卫星的轨道是多少？';ask()};
+$('barcode').onclick=async()=>{if(busy)return;setBusy(true);reset();try{const d=await api('/v2/manual/lookup_barcode',{raw_value:'unknown-demo-'+Date.now()});$('answer').textContent=JSON.stringify(d);$('trace').textContent='意外找到记录，请核查测试数据'}catch(e){$('answer').textContent=e.message;$('trace').textContent='条码查询返回错误；请以错误文案区分未找到与服务故障'}finally{setBusy(false)}};
+$('export').onclick=()=>{if(!receipt)return;const url=URL.createObjectURL(new Blob([JSON.stringify(receipt,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='lingqi-receipt.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 </script></html>

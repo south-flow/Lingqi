@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class Build3DRequest(BaseModel):
@@ -72,6 +72,17 @@ class ReconstructionCreateRequest(BaseModel):
     run_command: Optional[List[str]] = None
     use_real_pipeline: bool = True
     output_dir: Optional[str] = None
+    reconstruction_quality: Literal['surface', 'sparse'] = 'surface'
+    capture_mode: Literal['orbit', 'turntable'] = 'orbit'
+    target_box: Tuple[float, float, float, float] = (.25, .20, .75, .80)
+
+    @field_validator('target_box')
+    @classmethod
+    def valid_target_box(cls, value):
+        x0,y0,x1,y1 = value
+        if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1 and x1-x0 >= .05 and y1-y0 >= .05):
+            raise ValueError('target_box must be a normalized nonempty rectangle')
+        return value
 
 
 class MultiViewObservation(BaseModel):

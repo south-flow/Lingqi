@@ -1,0 +1,17 @@
+.git
+**/.env
+**/.env.*
+techroute_data
+.workbench
+app
+.gradle
+.kotlin
+build
+**/__pycache__
+**/*.pyc
+**/*.pt
+**/*.pth
+**/*.safetensors
+**/*.apk
+**/*.jks
+**/*.keystore

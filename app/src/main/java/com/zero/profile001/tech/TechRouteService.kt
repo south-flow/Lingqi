@@ -49,7 +49,7 @@ class TechRouteService(
         if (uris.isEmpty()) return null
         // 说明书导入是“端上多源预处理（多图/文本PDF/扫描PDF渲染/视频抽帧）+后端结构化”的组合：
         val ingestPayload = buildIngestRequest(context, uris)
-        val create = callTechRouteHttp("/v2/manual/ingest", ingestPayload) ?: return null
+        val create = callTechRouteHttp("/v2/manual/ingest", ingestPayload, showFailure = true) ?: return null
         val taskId = create.optString("task_id")
         val manualId = create.optString("manual_id")
         if (taskId.isBlank()) return null
@@ -130,24 +130,45 @@ class TechRouteService(
         // A failed cloud workflow must not silently fall through to a different chatbot.
         val resp = callTechRouteHttp("/v2/manual/rag/query", payload)
             ?: return "说明书问答未完成，请检查后端或 AgentArts 工作流状态后重试。"
+        return formatRagAnswer(resp)
+    }
+
+    internal fun formatRagAnswer(resp: JSONObject): String? {
         val answer = resp.optString("answer").ifBlank { return null }
         val source = when (resp.optString("provider")) {
             "agentarts" -> "华为云 AgentArts"
+            "local_agents" -> "本地角色编排（非 AgentArts 云端）"
             "external_llm" -> "外部大模型"
             else -> "本地说明书检索"
         }
-        return "$answer\n\n回答来源：$source"
+        val evidence = resp.optJSONArray("evidence") ?: resp.optJSONArray("citations")
+        val excerpts = if (evidence == null) "" else (0 until evidence.length()).mapNotNull { i ->
+            val item = evidence.optJSONObject(i) ?: return@mapNotNull null
+            val page = item.optInt("page_no", 0)
+            val location = if (page > 0) "第 ${page} 页" else "页码未知"
+            val text = item.optString("text").ifBlank { item.optString("control") }
+            if (text.isBlank()) null else "[$location] $text"
+        }.joinToString("\n")
+        val execution = if (resp.isNull("execution_id")) "" else resp.optString("execution_id")
+        val localRun = resp.optString("local_run_id")
+        return "$answer\n\n回答来源：$source" +
+            (if (resp.optString("fallback_reason") == "model_unavailable") "\n大模型暂不可用，已使用本地说明书检索。" else "") +
+            (if (execution.isNotBlank()) "\n云端执行编号：$execution" else "") +
+            (if (localRun.isNotBlank()) "\n本地运行编号：$localRun" else "") +
+            (if (excerpts.isNotBlank()) "\n\n检索参考（不代表逐句引用）：\n$excerpts" else "")
     }
 
     suspend fun runThreeDModelingPipeline(
         knowledge: StructuredManualKnowledge?,
-        frameDataUrls: List<String>
+        frameDataUrls: List<String>,
+        captureMode: String = "orbit",
+        onProgress: (String) -> Unit = {}
     ): ThreeDModelingResult? {
         if (frameDataUrls.isEmpty()) return null
         val effectiveKnowledge = knowledge ?: fallbackKnowledge()
-        val reconstruction = createReconstructionJob(effectiveKnowledge, frameDataUrls)
+        val reconstruction = createReconstructionJob(effectiveKnowledge, frameDataUrls, onProgress, captureMode)
         if (reconstruction.length() == 0) return null
-        val realGeometry = reconstruction.optString("geometry_source") == "colmap_sparse"
+        val realGeometry = reconstruction.optString("geometry_source") in setOf("colmap_sparse", "colmap_dense_mesh")
         val localized = when {
             effectiveKnowledge.controls.isEmpty() -> emptyList()
             !realGeometry -> emptyList()
@@ -283,7 +304,7 @@ class TechRouteService(
         return out
     }
 
-    private suspend fun createReconstructionJob(knowledge: StructuredManualKnowledge, frameDataUrls: List<String>): JSONObject {
+    private suspend fun createReconstructionJob(knowledge: StructuredManualKnowledge, frameDataUrls: List<String>, onProgress: (String) -> Unit, captureMode: String): JSONObject {
         // 优先上传 data_url，避免移动端临时文件路径在后端不可访问。
         val request = JSONObject().apply {
             put("device_id", knowledge.deviceName.replace(" ", "_"))
@@ -291,14 +312,15 @@ class TechRouteService(
             put("frame_paths", JSONArray())
             put("expected_frame_count", frameDataUrls.size)
             put("target_controls", knowledge.controls.size.coerceAtLeast(1))
-            put("use_sam2_foreground", true)
-            put("reconstruction_engine", "instantsplat")
-            put("representation", "3d_gaussian_splatting")
+            put("use_real_pipeline", true)
+            put("reconstruction_quality", "surface")
+            put("capture_mode", captureMode)
         }
-        val create = callTechRouteHttp("/v2/reconstruction/jobs", request) ?: return JSONObject()
+        val create = callTechRouteHttp("/v2/reconstruction/jobs", request, showFailure = true) ?: return JSONObject()
         val taskId = create.optString("task_id")
         if (taskId.isBlank()) return JSONObject()
-        return waitTaskResult(taskId, maxAttempts = 240, pollDelayMs = 1500L, showFailure = true) {
+        return waitTaskResult(taskId, maxAttempts = 800, pollDelayMs = 1500L, showFailure = true,
+            onProgress = { onProgress(it.optString("message", "排队等待重建") + " · ${it.optInt("progress")}％") }) {
             it.optJSONObject("result")
         } ?: JSONObject()
     }
@@ -367,7 +389,7 @@ class TechRouteService(
         val previewImageUrl = result.optString("preview_image_url").ifBlank { null }
         val reconId = result.optString("reconstruction_id").ifBlank { null }
         val meshAsset = parseMesh3DAsset(meshJson)
-        val realGeometry = result.optString("geometry_source") == "colmap_sparse"
+        val realGeometry = result.optString("geometry_source") in setOf("colmap_sparse", "colmap_dense_mesh")
         val isTemplatePreview = !realGeometry
 
         val reconAnchorsArr = result.optJSONArray("anchors")
@@ -444,8 +466,15 @@ class TechRouteService(
 
         val anchorCount = interactiveAnchors.size
         val ptCount = result.optInt("point_cloud_count", meshAsset?.pointCloud?.size ?: 0)
+        val quality = result.optJSONObject("quality") ?: meshJson?.optJSONObject("quality")
+        val warnings = quality?.optJSONObject("coverage")?.optJSONArray("warnings")
+        val qualityText = if (warnings == null) "" else (0 until warnings.length()).joinToString("\n", prefix = "\n") { warnings.optString(it) }
         val pointSummaryText = if (isTemplatePreview) {
             "模板采样点 $ptCount，示意位置 $anchorCount（未测量实物位置）"
+        } else if (quality?.optBoolean("planar_interpolation") == true) {
+            "照片贴图 + 多视角平面拟合（含平面内部插值）；未补造未拍到的表面。$qualityText"
+        } else if (result.optString("geometry_source") == "colmap_dense_mesh") {
+            "实测表面 ${quality?.optInt("triangle_count") ?: 0} 个三角面，$ptCount 个顶点；未补造未拍到的表面。$qualityText"
         } else {
             "实物稀疏点云 $ptCount 点，3D 锚点 $anchorCount"
         }
@@ -485,7 +514,14 @@ class TechRouteService(
                 val g = col?.optInt(1, 163) ?: 163
                 val b = col?.optInt(2, 184) ?: 184
                 if (verts.size >= 3) {
-                    faces += MeshFace3D(verts, r, g, b, f.optString("label"))
+                    val anchors=f.optJSONArray("texture_anchors")?.let { arr ->
+                        (0 until arr.length()).map { j -> arr.getJSONArray(j).let { a -> Vec3(a.getDouble(0).toFloat(),a.getDouble(1).toFloat(),a.getDouble(2).toFloat()) } }
+                    }
+                    val uvs=f.optJSONArray("texture_anchor_uv")?.let { arr ->
+                        (0 until arr.length()).map { j -> arr.getJSONArray(j).let { a -> listOf(a.getDouble(0).toFloat(),a.getDouble(1).toFloat()) } }
+                    }
+                    faces += MeshFace3D(verts,r,g,b,f.optString("label"),
+                        if(f.has("texture_index")) f.optInt("texture_index") else null,anchors,uvs)
                 }
             }
         }
@@ -524,7 +560,10 @@ class TechRouteService(
             }
         }
         if (faces.isEmpty() && pts.isEmpty()) return null
-        return Mesh3DAsset(archetype = archetype, faces = faces, edges = edges, pointCloud = pts)
+        val textures=meshJson.optJSONArray("textures")?.let { arr ->
+            (0 until arr.length()).map { MeshTexture(arr.getJSONObject(it).getString("data_url")) }
+        }
+        return Mesh3DAsset(archetype = archetype, faces = faces, edges = edges, pointCloud = pts, textures = textures)
     }
 
     private fun fallbackKnowledge(): StructuredManualKnowledge {
@@ -541,6 +580,7 @@ class TechRouteService(
         maxAttempts: Int = 120,
         pollDelayMs: Long = 400L,
         showFailure: Boolean = false,
+        onProgress: (JSONObject) -> Unit = {},
         onSucceeded: (JSONObject) -> JSONObject?
     ): JSONObject? {
         // 先查统一任务接口；旧路径作为兼容回退，便于版本灰度。
@@ -550,6 +590,7 @@ class TechRouteService(
                 ?: callTechRouteHttpGet("/v2/manual/ingest/$taskId")
                 ?: callTechRouteHttpGet("/v2/reconstruction/jobs/$taskId")
                 ?: return@repeat
+            onProgress(status)
             when (status.optString("status")) {
                 "succeeded" -> return onSucceeded(status)
                 "failed" -> {
@@ -773,26 +814,40 @@ class TechRouteService(
         return Triple(x / n, y / n, z / n)
     }
 
-    private fun callTechRouteHttp(path: String, body: JSONObject, baseUrl: String = TechRouteConfig.HTTP_BASE_URL): JSONObject? {
-        return runCatching {
+    private fun callTechRouteHttp(path: String, body: JSONObject, baseUrl: String = TechRouteConfig.HTTP_BASE_URL, showFailure: Boolean = false): JSONObject? {
+        val result = runCatching {
             val request = Request.Builder()
                 .url(BackendAddress.normalize(baseUrl) + path)
+                .apply { AccountSession.tokenFor(BackendAddress.normalize(baseUrl)).takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") } }
                 .addHeader("Content-Type", "application/json")
                 .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()))
                 .build()
             httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return null
                 val txt = resp.body?.string().orEmpty()
-                if (txt.isBlank()) return null
-                unwrapSuccessData(JSONObject(txt))
+                if (!resp.isSuccessful) {
+                    val message = runCatching { JSONObject(txt).optJSONObject("error")?.optString("message") }.getOrNull()
+                    error(message?.takeIf { it.isNotBlank() } ?: "后端返回 HTTP ${resp.code}")
+                }
+                if (txt.isBlank()) error("后端返回空结果")
+                unwrapSuccessData(JSONObject(txt)) ?: error("后端未返回有效数据")
             }
-        }.getOrNull()
+        }
+        if (showFailure) {
+            result.exceptionOrNull()?.let { failure ->
+                val message = if (failure is java.io.IOException) {
+                    "无法完成后端请求（$baseUrl）。请确认电脑后端已启动、USB 调试已连接且已配置端口转发。"
+                } else failure.message ?: "后端请求失败"
+                throw IllegalStateException(message, failure)
+            }
+        }
+        return result.getOrNull()
     }
 
     private fun callTechRouteHttpGet(path: String): JSONObject? {
         return runCatching {
             val request = Request.Builder()
                 .url(TechRouteConfig.HTTP_BASE_URL.trimEnd('/') + path)
+                .apply { AccountSession.tokenFor(TechRouteConfig.HTTP_BASE_URL).takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") } }
                 .get()
                 .build()
             httpClient.newCall(request).execute().use { resp ->

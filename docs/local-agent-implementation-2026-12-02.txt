@@ -1,0 +1,53 @@
+灵启解物：本地智能体流程补齐记录（2026-12-02）
+
+一、当前配置与边界
+已在本机私有.env选择 TECHROUTE_QA_PROVIDER=local_agents，保留硅基流动密钥与模型设置。
+已启用SAM2模型加载，指向电脑已有的sam2.1_hiera_large.pt；原来的启动参数禁用了模型、默认检查点也不存在，现已修正配置。
+AGENTARTS_TOOL_KEY若原先为空则生成独立随机密钥，不写入代码或报告。TECHROUTE_ACCESS_TOKEN在本机保持未启用，维持现有App连接方式。
+没有购买云资源、切换华为服务器或进行手机安装/实机验收。
+这是本地角色工作流，不能冒充已发布的AgentArts多智能体应用；平台发布与知识库入库仍需后续真实操作和回执。
+
+二、已经成为可执行代码的内容
+1. 本地编排：services/local_agents.py，接口POST /v2/agent/run。
+   Supervisor按显式输入分派；ManualAgent检索设备专属知识并可调用硅基流动选择原文；VisionAgent按需要查询条码、执行SAM2；SafetyAgent验证引用；Supervisor汇总。
+   协调和校验属于确定性代码，ManualAgent的原文选择才是模型调用，视觉是实际工具调用。不宣称四个自主LLM Agent在运行。
+   App原/v2/manual/rag/query已接入此流程，不需要在手机上新找入口。
+2. 回退：无证据要求补充说明书；模型调用失败最多重试一次，每次12秒，然后回退原文。编造数值、无效证据ID、非原文引用会被拒绝。
+   即使模型只选一小句，最终答案也保留该证据块完整文本，避免删掉安全前提。
+   视觉超时、失败或未指定目标点会明确说明没有验证画面。由于原生推理不可安全中断，不对未结束的视觉超时任务立即重复提交。
+3. 运行记录：techroute_data/agent_runs/{local_run_id}.json，GET /v2/agent/runs/{local_run_id}读取。
+   保存实际角色步骤、规则/模型/工具类型、成功/失败/拒绝、耗时、知识哈希和证据。不会保存输入图片base64或服务密钥。
+   本地execution_id为null，手机不再显示“云端执行编号：null”。本地编号与平台编号严格区分。
+4. 知识导出：scripts/export_knowledge.py输出manual.txt、chunks.jsonl、manifest.json，保留manual_id、证据ID、真实页码或未知页码、内容哈希。
+   不覆盖已有输出，不调用云端接口，明确platform_ingestion=not_performed。测试导出使用此前生成的回归测试说明书，不能把它算作真实厂家说明书入库。
+5. 评测：scripts/eval_local_workflow.py比较本地检索与本地编排，默认不调用模型；--live-model才允许调用。
+   scripts/eval_backend_answers.py可收集真实本地/AgentArts回答，用expected-provider拒绝来源替换，云端必须有execution_id；需显式允许模型调用。记录P95和人工评分空栏，不伪造语义准确率。
+6. Demo：/demo保留原问答入口，增加本地完整流程、条码、图片和归一化点输入，及“仅检索，不调用大模型”演示开关。结果显示真实轨迹和可下载回执。
+7. 部署准备：deploy/Dockerfile、compose.yaml和.dockerignore；运行时注入密钥、数据卷持久化、模型只读挂载，默认只绑定主机回环地址。
+   当前电脑没有Docker，配置文件已写好，但没有容器构建成功记录。本机服务直接用现有Python环境实际运行。
+   新增可选共享访问令牌中间件，保护HTTP/WebSocket；三项AgentArts工具使用独立X-Tool-Key。/health/live只返回存活状态，Demo可填写后端令牌（仅页面内存）。这不是多用户账号系统。
+
+三、可重跑命令（在项目根目录及已安装依赖的Python环境）
+本地启动：Start-Backend.cmd --mode api --lan --port 8001
+离线评测：python scripts/eval_local_workflow.py --output 新输出目录/local-eval.json
+知识打包：python scripts/export_knowledge.py --manual-id 实际说明书ID --output 新输出目录/knowledge
+云工具契约：python scripts/export_agent_tools.py --base-url https://实际公网后端 --output 新输出目录/tools.json
+未来平台验证：python scripts/verify_agentarts_live.py --backend https://实际后端 --manual-id 实际ID --query "实际问题" --output 新输出目录/receipt.json
+云端知识接入：把导出的资料导入平台、按manual_id隔离并完成发布，记录知识库ID/文档ID/版本和实际检索回执；本地导出不能替代这一步。
+
+四、已完成本地验证
+Python：98项测试、16项子测试通过；覆盖工作流、失效模型引用拒绝、回退、跨设备条码隔离、视觉失败、运行记录、知识导出及HTTP/WebSocket鉴权。
+Android：新版APK构建成功，33项JVM单元测试通过，包括本地来源和null执行编号显示；未安装至手机。
+40条合成回归：本地检索40/40、本地编排40/40。该次未调用模型，本地流程P95为3ms，只代表轻量检索/规则处理，不能宣传为AI推理延迟。
+真实本地HTTP流程：普通问题、无依据问题、未知条码和保存照片视觉分支通过；回执读取与返回结果一致。
+普通问题实际调用硅基流动，引用校验通过，无回退，本次耗时3665ms。
+保存的实拍照片实际调用SAM2，非空区域，面积占比约0.1035，调用约15999ms，完整流程16031ms。0.9426是模型分数，不是识别准确率；semantic_identity_verified=false。
+知识导出测试包含2个证据块和哈希，平台上传状态保持未执行。
+Demo脚本通过node语法检查，本轮未进行完整浏览器视觉验收或手机实机验收。
+证据在工作区migration_preflight/local-agents-tests-final.log、local-agents-junit.log、local-agents-android.log、local-agents-live.json、local-workflow-evaluation.json、knowledge-export-test/。
+
+五、明确仍需外部环境的验收
+AgentArts平台实际构建/发布、平台知识库真实文档导入、云端多角色协作回执及平台/本地A/B评测，不可能由本地运行替代。
+后续需要平台开通及调用配置、公网HTTPS工具服务、真实说明书与标注评测集。现有提示词和workflow-design.json仍是设计材料，不是平台导出的部署包。
+CPU视觉速度与细小控件质量仍需实机评估；当前16秒样本不满足流畅实时体验。3D完整性与历史补拍也要随最终APK统一验收。
+后续实机顺序：连接检测→说明书导入→有依据/无依据问答→条码→实时选区→3D生成/补拍→历史恢复→网络/模型失败提示→录屏留证。

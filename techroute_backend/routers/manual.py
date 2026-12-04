@@ -4,6 +4,7 @@ import math
 import os
 import re
 import uuid
+import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import APIRouter
@@ -645,7 +646,7 @@ def v2_manual_lookup_barcode(request: BarcodeLookupRequest):
             continue
         saved_code = str(existing.get("barcode") or "").strip().lower()
         dev_name = str(k.get("device_name") or "").strip().lower()
-        if (saved_code and saved_code == norm) or (dev_name and dev_name in norm):
+        if (saved_code and saved_code == norm) or (dev_name and dev_name == norm):
             return success_response(
                 {
                     "manual_id": existing.get("manual_id", f.stem),
@@ -681,6 +682,8 @@ def v2_manual_lookup_barcode(request: BarcodeLookupRequest):
 
 @router.post("/v2/manual/rag/query", response_model=ApiSuccessResponse, responses=ERROR_RESPONSES)
 def v2_manual_rag_query(payload: ManualRagQueryRequest):
+    started = time.monotonic()
+    request_id = uuid.uuid4().hex
     manual_id = str(payload.manual_id or "").strip()
     query = str(payload.query or "").strip()
     top_k = int(payload.top_k or 5)
@@ -692,10 +695,15 @@ def v2_manual_rag_query(payload: ManualRagQueryRequest):
         return error_response(404, "manual_index_not_found", "Manual QA index not found.", f"manual_id={manual_id}")
     if (index.get("knowledge") or {}).get("source") in {"barcode_auto_created", "preset_barcode_library"} and os.environ.get("TECHROUTE_ENABLE_DEMO_MANUALS") != "1":
         return error_response(400, "unverified_manual", "这份档案来自旧版演示数据，请重新导入真实说明书。")
+    if os.environ.get("TECHROUTE_QA_PROVIDER", "local") == "local_agents":
+        from ..services.local_agents import run
+        return success_response(run(query, manual_id, use_model=os.environ.get("TECHROUTE_LOCAL_AGENT_USE_MODEL", "1") == "1"))
     chunks = index.get("chunks", [])
     selected = search_chunks(chunks, query, top_k=max(1, top_k))
+    trace = [{"component": "backend", "step": "manual_retrieval", "status": "succeeded",
+              "evidence_count": len(selected), "latency_ms": round((time.monotonic()-started)*1000)}]
     context_text = "\n".join(f"- control={c.get('control','')} page={c.get('page_no',0)} text={c.get('text','')[:420]}" for c in selected)
-    citations = [{"chunk_id": c.get("id"), "control": c.get("control"), "page_no": c.get("page_no")} for c in selected]
+    citations = [{"chunk_id": c.get("id"), "control": c.get("control"), "page_no": c.get("page_no"), "text": c.get("text", "")} for c in selected]
     if agentarts.enabled():
         try:
             result = agentarts.invoke(query, manual_id, context_text)
@@ -703,7 +711,10 @@ def v2_manual_rag_query(payload: ManualRagQueryRequest):
             return error_response(503, str(exc), "AgentArts 调用未完成，请检查已发布工作流与后端配置。")
         # These are supplied evidence, not a claim the model actually cited every item.
         return success_response({**result, "citations": [], "evidence": citations,
-                                 "matched_control": "", "manual_id": manual_id})
+                                 "matched_control": "", "manual_id": manual_id,
+                                 "trace": trace + [{"component": "agentarts", "step": "published_workflow",
+                                     "status": "succeeded", "execution_id": result["execution_id"],
+                                     "latency_ms": result.get("latency_ms")} ]})
     prompt = {
         "model": payload.model or llm_service.llm_model,
         "temperature": float(payload.temperature),
@@ -714,12 +725,17 @@ def v2_manual_rag_query(payload: ManualRagQueryRequest):
     }
     reply = llm_service.call_llm_raw(prompt) if selected and llm_service.is_configured() else None
     answer = llm_service.extract_text_from_response(reply)
+    provider = "external_llm" if answer else "local_retrieval"
+    fallback_reason = "model_unavailable" if selected and llm_service.is_configured() and not answer else None
     if not answer:
         answer = _build_local_rag_answer(query, selected)
-    citations = [{"chunk_id": c.get("id"), "control": c.get("control"), "page_no": c.get("page_no")} for c in selected]
+    citations = [{"chunk_id": c.get("id"), "control": c.get("control"), "page_no": c.get("page_no"), "text": c.get("text", "")} for c in selected]
     matched_control = selected[0].get("control", "") if selected else ""
     return success_response({"answer": answer.strip(), "citations": citations, "matched_control": matched_control, "manual_id": manual_id,
-                             "provider": "external_llm" if reply and llm_service.extract_text_from_response(reply) else "local_retrieval"})
+                             "provider": provider, "fallback_reason": fallback_reason,
+                             "request_id": request_id, "latency_ms": round((time.monotonic()-started)*1000),
+                             "trace": trace + [{"component": "backend", "step": provider, "status": "succeeded",
+                                                "fallback_reason": fallback_reason}]})
 
 
 def _collect_image_data_urls(request: ManualIngestRequest) -> List[str]:
@@ -741,6 +757,8 @@ def _collect_image_data_urls(request: ManualIngestRequest) -> List[str]:
 
 
 def build_manual_knowledge(request: ManualIngestRequest) -> dict:
+    if not (request.pdf_text or "").strip() and _collect_image_data_urls(request) and not (request.use_llm and llm_service.is_configured()):
+        raise ValueError("图片、扫描版 PDF 和视频说明书需要配置可用的视觉模型。当前未配置；请先导入有文字层的 PDF，或配置视觉模型后重试。")
     pages: List[Dict[str, Any]] = []
     if request.pdf_text and request.pdf_text.strip():
         chunks = [x.strip() for x in re.split(r"\n\s*\n", request.pdf_text) if x.strip()]
@@ -782,6 +800,8 @@ def build_manual_knowledge(request: ManualIngestRequest) -> dict:
             }
             parsed = llm_service.call_llm_structured(page_prompt, timeout_sec=80)
             if not parsed:
+                if llm_service.last_llm_error == "http_error status=402":
+                    raise ValueError("大模型服务余额或额度不足（HTTP 402），说明书解析未完成。请检查硅基流动账户额度后重试。")
                 continue
             dname = str(parsed.get("device_name") or "").strip()
             if dname:
@@ -861,8 +881,13 @@ def search_chunks(chunks: list, query: str, top_k: int = 5) -> list:
         overlap = q_tokens & t_tokens
         bg_hits = len(overlap & q_bigrams)
         uni_hits = len(overlap) - bg_hits
+        # A shared single character (电 in 电压/电源, 风 in 滤芯换风)
+        # is not sufficient evidence that the manual answers this question.
+        word_hits = sum(bool(re.fullmatch(r"[a-z0-9_]+", t)) for t in overlap)
         ctrl_name = str(ch.get("control") or "").strip().lower()
         ctrl_bonus = 4.0 if (ctrl_name and (ctrl_name in q_lower or any(sub in q_lower for sub in re.split(r"[/\s·]+", ctrl_name) if len(sub) >= 2))) else 0.0
+        if not (bg_hits or word_hits or ctrl_bonus):
+            continue
         score = bg_hits * 2.0 + uni_hits * 1.0 + ctrl_bonus
         scored.append((score, -idx, ch))
     scored.sort(key=lambda x: (x[0], x[1]), reverse=True)

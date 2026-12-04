@@ -29,7 +29,10 @@ data class MeshFace3D(
     val r: Int,
     val g: Int,
     val b: Int,
-    val label: String = ""
+    val label: String = "",
+    val textureIndex: Int? = null,
+    val textureAnchors: List<Vec3>? = null,
+    val textureAnchorUv: List<List<Float>>? = null
 )
 
 data class MeshEdge3D(
@@ -49,11 +52,14 @@ data class Point3DColor(
     val b: Int
 )
 
+data class MeshTexture(val dataUrl: String)
+
 data class Mesh3DAsset(
     val archetype: String,
     val faces: List<MeshFace3D>,
     val edges: List<MeshEdge3D>,
-    val pointCloud: List<Point3DColor>
+    val pointCloud: List<Point3DColor>,
+    val textures: List<MeshTexture>? = null
 )
 
 data class InteractiveControlAnchor(

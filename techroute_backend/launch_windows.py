@@ -14,6 +14,9 @@ def check_dependencies() -> list[str]:
     if sys.version_info < (3, 11):
         return ["当前 Python 版本低于 3.11。请设置 TECHROUTE_PYTHON 指向 Python 3.11 的 python.exe。"]
     try:
+        # Initialize the native inference runtime before the web stack. This
+        # order is also used by the real reconstruction acceptance runner.
+        import torch  # noqa: F401
         import fastapi  # noqa: F401
         import uvicorn  # noqa: F401
         from .services import model_runtime  # noqa: F401
@@ -59,7 +62,7 @@ def full_preflight(check_only: bool) -> list[str]:
             issues.append("本地 MolmoPoint 权重不可用。按 README 下载完整模型，把 MOLMO_HF_MODEL 指向本地目录。")
     try:
         reconstruction_engine.load_tool()
-    except (ImportError, OSError):
+    except (ImportError, OSError, RuntimeError):
         issues.append("缺少 3D 重建工具 PyCOLMAP。运行 python -m pip install -r techroute_backend/requirements-full.txt。")
     if check_only or issues:
         return issues
@@ -118,8 +121,10 @@ def choose_action(issues: list[str], no_gui: bool, can_use_basic: bool) -> str:
 
 
 def main() -> int:
+    os.environ.setdefault("TECHROUTE_REQUIRE_USER_AUTH", "1")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("full", "basic"), default="full")
+    parser.add_argument("--mode", choices=("full", "basic", "api"), default="full")
+    parser.add_argument("--lan", action="store_true", help="listen on the local network; use only on a trusted private network")
     parser.add_argument("--port", type=int, default=8000, metavar="PORT")
     parser.add_argument("--check", action="store_true", help="check local prerequisites without starting or calling a model")
     parser.add_argument("--no-gui", action="store_true", help="report failures in the console and exit")
@@ -155,7 +160,7 @@ def main() -> int:
         return 0
 
     os.environ["TECHROUTE_BACKEND_MODE"] = mode
-    os.environ["TECHROUTE_LOOPBACK_ONLY"] = "1"
+    os.environ["TECHROUTE_LOOPBACK_ONLY"] = "0" if args.lan else "1"
     if mode == "basic":
         from .services import llm
 
@@ -165,7 +170,7 @@ def main() -> int:
     from .server import app
 
     print(f"后端模式：{mode}。Android USB 地址：http://127.0.0.1:{args.port}", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=args.port, proxy_headers=False)
+    uvicorn.run(app, host="0.0.0.0" if args.lan else "127.0.0.1", port=args.port, proxy_headers=False)
     return 0
 
 

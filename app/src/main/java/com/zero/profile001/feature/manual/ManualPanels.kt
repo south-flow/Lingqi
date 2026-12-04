@@ -1,5 +1,7 @@
 package com.zero.profile001
 
+import com.zero.profile001.ui.theme.LingqiColors
+
 /** 手册通用面板组件：封装轮播、标签页、问答输入等可复用 UI。 */
 
 import android.Manifest
@@ -252,7 +254,7 @@ fun ManualBannerCarousel() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFFF5F5F5))
+                        .background(LingqiColors.Background)
                 ) {
                     Image(
                         painter = painterResource(id = resId),
@@ -297,18 +299,18 @@ fun ManualImportPanel(
                 text = "导入说明书",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF424242)
+                color = LingqiColors.Ink
             )
             IconButton(
                 onClick = onOpenScan,
                 modifier = Modifier
                     .size(40.dp)
-                    .background(Color(0xFFE8F5E9), CircleShape)
+                    .background(LingqiColors.Soft, CircleShape)
             ) {
                 Icon(
                     imageVector = Icons.Default.QrCodeScanner,
                     contentDescription = "扫码",
-                    tint = Color(0xFF4CAF50),
+                    tint = LingqiColors.Primary,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -365,7 +367,7 @@ fun ManualImportPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFFF5F5F5))
+                    .background(LingqiColors.Background)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -374,7 +376,7 @@ fun ManualImportPanel(
                     Icon(
                         Icons.Default.Description,
                         contentDescription = null,
-                        tint = Color(0xFF4CAF50),
+                        tint = LingqiColors.Primary,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -383,14 +385,14 @@ fun ManualImportPanel(
                             text = if (selectedCount == 1) "已选 1 个文件" else "已选 $selectedCount 个文件",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFF424242)
+                            color = LingqiColors.Ink
                         )
                     }
                 }
                 Text(
                 text = "清空",
                 fontSize = 14.sp,
-                    color = Color(0xFF757575),
+                    color = LingqiColors.Muted,
                     modifier = Modifier.clickable { onClearSelection() }
                 )
             }
@@ -401,7 +403,7 @@ fun ManualImportPanel(
                 .fillMaxWidth()
                 .height(68.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF4CAF50),
+                containerColor = LingqiColors.Primary,
                 contentColor = Color.White
             ),
             shape = RoundedCornerShape(20.dp),
@@ -415,7 +417,7 @@ fun ManualImportPanel(
             Text(
                 text = analyzeStatus,
                 fontSize = 15.sp,
-                color = Color(0xFF4CAF50),
+                color = LingqiColors.Primary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp),
@@ -434,7 +436,7 @@ private fun ManualImportCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val borderModifier = if (isSelected) Modifier.border(2.dp, Color(0xFF4CAF50), RoundedCornerShape(16.dp)) else Modifier
+    val borderModifier = if (isSelected) Modifier.border(2.dp, LingqiColors.Primary, RoundedCornerShape(16.dp)) else Modifier
     Column(
         modifier = modifier
             .then(borderModifier)
@@ -449,7 +451,7 @@ private fun ManualImportCard(
             modifier = Modifier
                 .size(56.dp)
                 .background(
-                    if (isSelected) Color(0xFFE8F5E9) else Color(0xFFF5F5F5),
+                    if (isSelected) LingqiColors.Soft else LingqiColors.Background,
                     CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -457,7 +459,7 @@ private fun ManualImportCard(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isSelected) Color(0xFF4CAF50) else Color(0xFF9E9E9E),
+                tint = if (isSelected) LingqiColors.Primary else LingqiColors.Muted,
                 modifier = Modifier.size(28.dp)
             )
         }
@@ -465,12 +467,12 @@ private fun ManualImportCard(
             text = title,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
-            color = Color(0xFF424242)
+            color = LingqiColors.Ink
         )
         Text(
             text = subtitle,
             fontSize = 13.sp,
-            color = Color(0xFF9E9E9E)
+            color = LingqiColors.Muted
         )
     }
 }
@@ -485,9 +487,9 @@ private fun ManualImportActionChip(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (outlined) Color.Transparent else Color(0xFF4CAF50))
+            .background(if (outlined) Color.Transparent else LingqiColors.Primary)
             .then(
-                if (outlined) Modifier.border(1.5.dp, Color(0xFF4CAF50), RoundedCornerShape(12.dp))
+                if (outlined) Modifier.border(1.5.dp, LingqiColors.Primary, RoundedCornerShape(12.dp))
                 else Modifier
             )
             .clickable { onClick() }
@@ -498,7 +500,7 @@ private fun ManualImportActionChip(
             text = text,
             fontSize = 17.sp,
             fontWeight = FontWeight.Medium,
-            color = if (outlined) Color(0xFF4CAF50) else Color.White,
+            color = if (outlined) LingqiColors.Primary else Color.White,
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center
         )
@@ -530,13 +532,13 @@ private fun ManualOverlayCard(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .background(Color(0xFFE8F5E9), CircleShape),
+                    .background(LingqiColors.Soft, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color(0xFF4CAF50),
+                    tint = LingqiColors.Primary,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -544,12 +546,12 @@ private fun ManualOverlayCard(
                 text = title,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF424242)
+                color = LingqiColors.Ink
             )
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
-                color = Color(0xFF9E9E9E)
+                color = LingqiColors.Muted
             )
         }
     }
@@ -620,7 +622,7 @@ fun ManualTab(
             text = text,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            color = if (selected) Color(0xFF4CAF50) else Color(0xFF9E9E9E)
+            color = if (selected) LingqiColors.Primary else LingqiColors.Muted
         )
         Spacer(modifier = Modifier.height(4.dp))
         Box(
@@ -628,7 +630,7 @@ fun ManualTab(
                 .width(24.dp)
                 .height(2.dp)
                 .background(
-                    if (selected) Color(0xFF4CAF50) else Color.Transparent,
+                    if (selected) LingqiColors.Primary else Color.Transparent,
                     RoundedCornerShape(1.dp)
                 )
         )
@@ -649,7 +651,7 @@ fun ManualFeaturesPanel(
             Text(
                 text = "未识别到功能，请先导入并分析。",
                 fontSize = 13.sp,
-                color = Color(0xFF9E9E9E)
+                color = LingqiColors.Muted
             )
         }
     } else {
@@ -682,7 +684,7 @@ fun ManualFeaturesPanel(
                                 text = "功能${index + 1}",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xFF43A047)
+                                color = LingqiColors.Primary
                             )
                             Text(
                                 text = item,
@@ -694,7 +696,7 @@ fun ManualFeaturesPanel(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_chevron_right),
                             contentDescription = null,
-                            tint = Color(0xFF81C784),
+                            tint = LingqiColors.Primary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -725,13 +727,13 @@ fun ManualAiPanel(
                     Box(
                         modifier = Modifier
                             .widthIn(max = 280.dp)
-                            .background(Color(0xFFF5F5F5), RoundedCornerShape(20.dp))
+                            .background(LingqiColors.Background, RoundedCornerShape(20.dp))
                             .padding(12.dp)
                     ) {
                         Text(
                             text = "你好，我是说明书助手，欢迎提问。",
                             fontSize = 14.sp,
-                            color = Color(0xFF424242)
+                            color = LingqiColors.Ink
                         )
                     }
                 }
@@ -765,7 +767,7 @@ fun ManualAiPanel(
                 },
                 modifier = Modifier
                     .size(36.dp)
-                    .background(Color(0xFF4CAF50), CircleShape)
+                    .background(LingqiColors.Primary, CircleShape)
             ) {
                 Icon(Icons.Default.Send, contentDescription = "发送", tint = Color.White, modifier = Modifier.size(18.dp))
             }

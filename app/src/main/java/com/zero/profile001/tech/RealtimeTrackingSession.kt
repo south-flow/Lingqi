@@ -56,6 +56,7 @@ class RealtimeTrackingSession(
     fun connect(sessionId: String) {
         val request = Request.Builder()
             .url(TechRouteConfig.WS_BASE_URL.trimEnd('/') + "/ws/tracking/$sessionId")
+            .apply { AccountSession.tokenFor(TechRouteConfig.HTTP_BASE_URL).takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") } }
             .build()
         socket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {

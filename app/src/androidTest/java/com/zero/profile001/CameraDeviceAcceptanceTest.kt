@@ -11,6 +11,8 @@ import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.camera.view.PreviewView
 import androidx.test.platform.app.InstrumentationRegistry
 import com.zero.profile001.ui.theme.Profile001Theme
@@ -36,6 +38,15 @@ class CameraDeviceAcceptanceTest {
 
     @Test(timeout = 150_000) fun actualCameraComponentAndSam2RoundTrip() {
         org.junit.Assume.assumeTrue("Requires real SAM2 weights", InstrumentationRegistry.getArguments().getString("realVision") == "1")
+        cameraRoundTrip(false)
+    }
+
+    @Test(timeout = 60_000) fun threeDCameraComponentCapturesNonBlackFrame() {
+        org.junit.Assume.assumeTrue("Requires phone pointed at a lit device", InstrumentationRegistry.getArguments().getString("modelingCamera") == "1")
+        cameraRoundTrip(true)
+    }
+
+    private fun cameraRoundTrip(modeling: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         assertEquals("请先在手机正常权限框中允许相机", PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(Manifest.permission.CAMERA))
@@ -62,7 +73,9 @@ class CameraDeviceAcceptanceTest {
             val activity = activityRef.get()!!
             phase("opening_production_camera_component")
             instrumentation.runOnMainSync {
-                activity.setContent { Profile001Theme { RealtimeModeScreen(onBack = {}) } }
+                activity.setContent { Profile001Theme {
+                    if (modeling) ModelingCameraPreview(modifier = Modifier.fillMaxSize()) else RealtimeModeScreen(onBack = {})
+                } }
             }
             val frame = AtomicReference<Bitmap?>()
             val deadline = System.currentTimeMillis() + 25_000
@@ -77,6 +90,7 @@ class CameraDeviceAcceptanceTest {
             val encoded = ByteArrayOutputStream().also { bitmap!!.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
             bitmap!!.recycle()
             phase("camera_frame_captured")
+            if (modeling) return
             val client = OkHttpClient.Builder().readTimeout(120, TimeUnit.SECONDS).build()
             val payload = JSONObject().put("pipeline", "sam2").put("device_name", "真机相机组件验收").put("control", "画面中心点指定区域")
             val started = client.newCall(Request.Builder().url("http://127.0.0.1:8000/v1/tracking/sam2/start")

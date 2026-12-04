@@ -1,5 +1,7 @@
 package com.zero.profile001
 
+import com.zero.profile001.ui.theme.LingqiColors
+
 /** 手册主模块：管理手册导入、知识状态与各子面板路由。 */
 
 import android.Manifest
@@ -411,7 +413,7 @@ fun ManualScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF5F5F5))
+            .background(LingqiColors.Background)
             .padding(horizontal = 16.dp, vertical = if (startInResultMode) 0.dp else 14.dp)
     ) {
         if (!startInResultMode) {
@@ -430,17 +432,14 @@ fun ManualScreen(
                             text = "说明书解析",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF424242)
+                            color = LingqiColors.Ink
                         )
                         Text(
                             text = "智能解析产品功能与使用方法",
                             fontSize = 12.sp,
-                            color = Color(0xFF9E9E9E)
+                            color = LingqiColors.Muted
                         )
                     }
-                }
-                IconButton(onClick = {  }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = Color(0xFF616161))
                 }
             }
 
@@ -501,16 +500,18 @@ fun ManualScreen(
                     scope.launch {
                         analyzeStatus = "正在解析（共 ${uris.size} 份素材）…"
                         val primaryUri = uris.first()
-                        val knowledge = withContext(Dispatchers.IO) {
-                            techRouteService.buildStructuredKnowledgeFromManual(context, uris)
+                        val knowledge = try {
+                            withContext(Dispatchers.IO) {
+                                techRouteService.buildStructuredKnowledgeFromManual(context, uris)
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            analyzeStatus = "解析失败：${failure.message ?: "请检查后端设置"}"
+                            return@launch
                         }
                         if (knowledge == null) {
-                            val detail = manualApiLastError?.take(160)
-                            analyzeStatus = if (detail.isNullOrBlank()) {
-                                "解析失败：接口未返回有效结果（请检查后端设置）"
-                            } else {
-                                "解析失败：$detail"
-                            }
+                            analyzeStatus = "解析失败：接口未返回有效说明书内容（请检查后端设置）"
                             return@launch
                         }
                         TechRouteKnowledgeStore.latestKnowledge = knowledge
@@ -661,8 +662,8 @@ fun ManualScreen(
                     } else {
                         details.forEach { line ->
                             Row(verticalAlignment = Alignment.Top) {
-                                Text("• ", color = Color(0xFF4CAF50))
-                                Text(line, color = Color(0xFF424242), modifier = Modifier.weight(1f))
+                                Text("• ", color = LingqiColors.Primary)
+                                Text(line, color = LingqiColors.Ink, modifier = Modifier.weight(1f))
                             }
                         }
                     }

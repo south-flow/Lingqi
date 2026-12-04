@@ -1,0 +1,195 @@
+{
+  "dataset_type": "synthetic_regression_not_real_manual_benchmark",
+  "controls": [
+    {
+      "control": "电源键",
+      "steps": [
+        "按下电源键开启设备"
+      ],
+      "page_no": 0
+    },
+    {
+      "control": "定时键",
+      "steps": [
+        "按下定时键调整预约时间"
+      ],
+      "page_no": 0
+    },
+    {
+      "control": "风速键",
+      "steps": [
+        "按下风速键切换送风档位"
+      ],
+      "page_no": 0
+    },
+    {
+      "control": "照明键",
+      "steps": [
+        "按下照明键开启内部灯光"
+      ],
+      "page_no": 0
+    }
+  ],
+  "cases": [
+    {
+      "query": "电源键怎么使用",
+      "expected_control": "电源键"
+    },
+    {
+      "query": "请解释电源键",
+      "expected_control": "电源键"
+    },
+    {
+      "query": "电源键的操作步骤",
+      "expected_control": "电源键"
+    },
+    {
+      "query": "如何使用电源键",
+      "expected_control": "电源键"
+    },
+    {
+      "query": "说明书里电源键有什么作用",
+      "expected_control": "电源键"
+    },
+    {
+      "query": "定时键怎么使用",
+      "expected_control": "定时键"
+    },
+    {
+      "query": "请解释定时键",
+      "expected_control": "定时键"
+    },
+    {
+      "query": "定时键的操作步骤",
+      "expected_control": "定时键"
+    },
+    {
+      "query": "如何使用定时键",
+      "expected_control": "定时键"
+    },
+    {
+      "query": "说明书里定时键有什么作用",
+      "expected_control": "定时键"
+    },
+    {
+      "query": "风速键怎么使用",
+      "expected_control": "风速键"
+    },
+    {
+      "query": "请解释风速键",
+      "expected_control": "风速键"
+    },
+    {
+      "query": "风速键的操作步骤",
+      "expected_control": "风速键"
+    },
+    {
+      "query": "如何使用风速键",
+      "expected_control": "风速键"
+    },
+    {
+      "query": "说明书里风速键有什么作用",
+      "expected_control": "风速键"
+    },
+    {
+      "query": "照明键怎么使用",
+      "expected_control": "照明键"
+    },
+    {
+      "query": "请解释照明键",
+      "expected_control": "照明键"
+    },
+    {
+      "query": "照明键的操作步骤",
+      "expected_control": "照明键"
+    },
+    {
+      "query": "如何使用照明键",
+      "expected_control": "照明键"
+    },
+    {
+      "query": "说明书里照明键有什么作用",
+      "expected_control": "照明键"
+    },
+    {
+      "query": "今天会下雨吗",
+      "expected_control": null
+    },
+    {
+      "query": "火星有多少卫星",
+      "expected_control": null
+    },
+    {
+      "query": "怎样解除童锁",
+      "expected_control": null
+    },
+    {
+      "query": "能不能自动清洗",
+      "expected_control": null
+    },
+    {
+      "query": "如何恢复出厂设置",
+      "expected_control": null
+    },
+    {
+      "query": "遥控器怎样配对",
+      "expected_control": null
+    },
+    {
+      "query": "滤芯多久更换",
+      "expected_control": null
+    },
+    {
+      "query": "支持连接蓝牙吗",
+      "expected_control": null
+    },
+    {
+      "query": "故障E7是什么意思",
+      "expected_control": null
+    },
+    {
+      "query": "最大功率是多少",
+      "expected_control": null
+    },
+    {
+      "query": "保修期限多久",
+      "expected_control": null
+    },
+    {
+      "query": "可以用酒精擦洗吗",
+      "expected_control": null
+    },
+    {
+      "query": "怎样拆卸外壳",
+      "expected_control": null
+    },
+    {
+      "query": "支持远程启动吗",
+      "expected_control": null
+    },
+    {
+      "query": "电压是多少伏",
+      "expected_control": null
+    },
+    {
+      "query": "机器重量多少",
+      "expected_control": null
+    },
+    {
+      "query": "哪里购买配件",
+      "expected_control": null
+    },
+    {
+      "query": "加水口在哪里",
+      "expected_control": null
+    },
+    {
+      "query": "如何打开音乐功能",
+      "expected_control": null
+    },
+    {
+      "query": "能不能联网升级",
+      "expected_control": null
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../techroute_backend/.env
+    environment:
+      TECHROUTE_QA_PROVIDER: local_agents
+      TECHROUTE_DISABLE_MODEL_LOAD: "0"
+      TECHROUTE_ACCESS_TOKEN: ${TECHROUTE_ACCESS_TOKEN:?Set a private backend access token}
+      SAM2_CKPT: /models/sam2.1_hiera_large.pt
+      SAM2_CFG: configs/sam2.1/sam2.1_hiera_l.yaml
+      TECHROUTE_RECON_SAM2_CKPT: /models/sam2.1_hiera_large.pt
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - data:/data
+      - ${SAM2_WEIGHTS_DIR:?Set the existing SAM2 weight directory}:/models:ro
+volumes:
+  data:

@@ -1,0 +1,1126 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Lingqi AgentArts Tools",
+    "version": "1.0.0",
+    "description": "TEMPLATE ONLY: replace server URL; not a deployed AgentArts workflow."
+  },
+  "paths": {
+    "/v2/agent/tools/retrieve": {
+      "post": {
+        "tags": [
+          "agentarts"
+        ],
+        "summary": "Retrieve Manual Evidence",
+        "description": "Retrieve factual manual passages; does not generate instructions or call the agent recursively.",
+        "operationId": "retrieveManualEvidence",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetrieveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/agent/tools/barcode": {
+      "post": {
+        "tags": [
+          "agentarts"
+        ],
+        "summary": "Lookup Device By Barcode",
+        "operationId": "lookupDeviceByBarcode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BarcodeLookupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiSuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/agent/tools/segment": {
+      "post": {
+        "tags": [
+          "agentarts"
+        ],
+        "summary": "Segment Region",
+        "operationId": "segmentRegion",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SegmentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiSuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AgentRunRequest": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "manual_id": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Manual Id",
+            "default": ""
+          },
+          "barcode": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Barcode",
+            "default": ""
+          },
+          "image_b64": {
+            "title": "Image B64",
+            "type": "string",
+            "maxLength": 8000000,
+            "nullable": true
+          },
+          "point_x": {
+            "title": "Point X",
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "nullable": true
+          },
+          "point_y": {
+            "title": "Point Y",
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "nullable": true
+          },
+          "use_model": {
+            "type": "boolean",
+            "title": "Use Model",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "AgentRunRequest"
+      },
+      "AndesVlChatRequest": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "messages": {
+            "items": {},
+            "type": "array",
+            "title": "Messages"
+          },
+          "temperature": {
+            "type": "number",
+            "title": "Temperature",
+            "default": 0.2
+          }
+        },
+        "type": "object",
+        "title": "AndesVlChatRequest"
+      },
+      "ApiErrorBody": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ApiErrorBody"
+      },
+      "ApiErrorResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": false
+          },
+          "error": {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ApiErrorResponse"
+      },
+      "ApiSuccessResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": true
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiSuccessResponse"
+      },
+      "BarcodeLookupRequest": {
+        "properties": {
+          "raw_value": {
+            "type": "string",
+            "title": "Raw Value"
+          },
+          "device_hint": {
+            "title": "Device Hint",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "raw_value"
+        ],
+        "title": "BarcodeLookupRequest"
+      },
+      "Build3DRequest": {
+        "properties": {
+          "pipeline": {
+            "type": "string",
+            "title": "Pipeline"
+          },
+          "manual_imported": {
+            "type": "boolean",
+            "title": "Manual Imported"
+          },
+          "target_controls": {
+            "type": "integer",
+            "title": "Target Controls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pipeline",
+          "manual_imported",
+          "target_controls"
+        ],
+        "title": "Build3DRequest"
+      },
+      "BuildAnchorsRequest": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "title": "Device Id"
+          },
+          "controls": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Controls"
+          },
+          "observations": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/MultiViewObservation"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Observations"
+          },
+          "reproj_threshold_px": {
+            "type": "number",
+            "title": "Reproj Threshold Px",
+            "default": 18.0
+          },
+          "min_views": {
+            "type": "integer",
+            "title": "Min Views",
+            "default": 3
+          },
+          "frame_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frame Paths"
+          },
+          "poses_url": {
+            "title": "Poses Url",
+            "type": "string",
+            "nullable": true
+          },
+          "auto_observe": {
+            "type": "boolean",
+            "title": "Auto Observe",
+            "default": true
+          },
+          "confidence_threshold": {
+            "type": "number",
+            "title": "Confidence Threshold",
+            "default": 0.6
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id",
+          "controls"
+        ],
+        "title": "BuildAnchorsRequest"
+      },
+      "EvidenceData": {
+        "properties": {
+          "manual_id": {
+            "type": "string",
+            "title": "Manual Id"
+          },
+          "found": {
+            "type": "boolean",
+            "title": "Found"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "manual_id",
+          "found",
+          "evidence",
+          "source"
+        ],
+        "title": "EvidenceData"
+      },
+      "EvidenceItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "default": ""
+          },
+          "control": {
+            "type": "string",
+            "title": "Control",
+            "default": ""
+          },
+          "anchor_ref": {
+            "type": "string",
+            "title": "Anchor Ref",
+            "default": ""
+          },
+          "page_no": {
+            "type": "integer",
+            "title": "Page No",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "EvidenceItem"
+      },
+      "EvidenceResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "data": {
+            "$ref": "#/components/schemas/EvidenceData"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "EvidenceResponse"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "LlmChatRequest": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "messages": {
+            "items": {},
+            "type": "array",
+            "title": "Messages"
+          },
+          "temperature": {
+            "type": "number",
+            "title": "Temperature",
+            "default": 0.2
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "messages"
+        ],
+        "title": "LlmChatRequest"
+      },
+      "ManualIngestRequest": {
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "title": "Display Name",
+            "default": "manual"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type",
+            "default": ""
+          },
+          "data_url": {
+            "title": "Data Url",
+            "type": "string",
+            "nullable": true
+          },
+          "image_data_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Image Data Urls"
+          },
+          "pdf_text": {
+            "title": "Pdf Text",
+            "type": "string",
+            "nullable": true
+          },
+          "barcode": {
+            "title": "Barcode",
+            "type": "string",
+            "nullable": true
+          },
+          "use_llm": {
+            "type": "boolean",
+            "title": "Use Llm",
+            "default": true
+          },
+          "max_pages": {
+            "type": "integer",
+            "title": "Max Pages",
+            "default": 24
+          }
+        },
+        "type": "object",
+        "title": "ManualIngestRequest"
+      },
+      "ManualRagQueryRequest": {
+        "properties": {
+          "manual_id": {
+            "type": "string",
+            "title": "Manual Id"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "top_k": {
+            "type": "integer",
+            "title": "Top K",
+            "default": 5
+          },
+          "model": {
+            "title": "Model",
+            "type": "string",
+            "nullable": true
+          },
+          "temperature": {
+            "type": "number",
+            "title": "Temperature",
+            "default": 0.2
+          },
+          "use_rag": {
+            "type": "boolean",
+            "title": "Use Rag",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "manual_id",
+          "query"
+        ],
+        "title": "ManualRagQueryRequest"
+      },
+      "ManualStructuredAnalyzeRequest": {
+        "properties": {
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type",
+            "default": ""
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name",
+            "default": ""
+          },
+          "data_url": {
+            "title": "Data Url",
+            "type": "string",
+            "nullable": true
+          },
+          "pdf_text": {
+            "title": "Pdf Text",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "title": "ManualStructuredAnalyzeRequest"
+      },
+      "Molmo2PointRequest": {
+        "properties": {
+          "view_id": {
+            "type": "string",
+            "title": "View Id",
+            "default": ""
+          },
+          "image_b64": {
+            "type": "string",
+            "title": "Image B64"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": "molmo2"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image_b64",
+          "prompt"
+        ],
+        "title": "Molmo2PointRequest"
+      },
+      "MultiViewObservation": {
+        "properties": {
+          "view_id": {
+            "type": "string",
+            "title": "View Id"
+          },
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "projection_matrix": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Projection Matrix"
+          }
+        },
+        "type": "object",
+        "required": [
+          "view_id",
+          "x",
+          "y",
+          "confidence",
+          "projection_matrix"
+        ],
+        "title": "MultiViewObservation"
+      },
+      "ReconstructionCreateRequest": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "title": "Device Id"
+          },
+          "frame_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frame Paths"
+          },
+          "frame_data_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frame Data Urls"
+          },
+          "expected_frame_count": {
+            "type": "integer",
+            "title": "Expected Frame Count",
+            "default": 0
+          },
+          "target_controls": {
+            "type": "integer",
+            "title": "Target Controls",
+            "default": 8
+          },
+          "run_command": {
+            "title": "Run Command",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "nullable": true
+          },
+          "use_real_pipeline": {
+            "type": "boolean",
+            "title": "Use Real Pipeline",
+            "default": true
+          },
+          "output_dir": {
+            "title": "Output Dir",
+            "type": "string",
+            "nullable": true
+          },
+          "reconstruction_quality": {
+            "type": "string",
+            "enum": [
+              "surface",
+              "sparse"
+            ],
+            "title": "Reconstruction Quality",
+            "default": "surface"
+          },
+          "capture_mode": {
+            "type": "string",
+            "enum": [
+              "orbit",
+              "turntable"
+            ],
+            "title": "Capture Mode",
+            "default": "orbit"
+          },
+          "target_box": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Target Box",
+            "default": [
+              0.25,
+              0.2,
+              0.75,
+              0.8
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id"
+        ],
+        "title": "ReconstructionCreateRequest"
+      },
+      "ReconstructionRenderViewsRequest": {
+        "properties": {
+          "views": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Views"
+          }
+        },
+        "type": "object",
+        "title": "ReconstructionRenderViewsRequest"
+      },
+      "RegionQaRequest": {
+        "properties": {
+          "manual_id": {
+            "type": "string",
+            "title": "Manual Id"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "image_b64": {
+            "type": "string",
+            "title": "Image B64"
+          },
+          "bbox": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Bbox"
+          },
+          "top_k": {
+            "type": "integer",
+            "title": "Top K",
+            "default": 5
+          },
+          "model": {
+            "title": "Model",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "manual_id",
+          "question",
+          "image_b64",
+          "bbox"
+        ],
+        "title": "RegionQaRequest"
+      },
+      "RetrieveRequest": {
+        "properties": {
+          "manual_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Manual Id"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "top_k": {
+            "type": "integer",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "default": 4
+          }
+        },
+        "type": "object",
+        "required": [
+          "manual_id",
+          "query"
+        ],
+        "title": "RetrieveRequest"
+      },
+      "RuntimeConfigUpdateRequest": {
+        "properties": {
+          "llm_endpoint": {
+            "title": "Llm Endpoint",
+            "type": "string",
+            "nullable": true
+          },
+          "llm_base_url": {
+            "title": "Llm Base Url",
+            "type": "string",
+            "nullable": true
+          },
+          "llm_api_key": {
+            "title": "Llm Api Key",
+            "type": "string",
+            "nullable": true
+          },
+          "llm_model": {
+            "title": "Llm Model",
+            "type": "string",
+            "nullable": true
+          },
+          "vlm_model": {
+            "title": "Vlm Model",
+            "type": "string",
+            "nullable": true
+          },
+          "bypass_proxy": {
+            "title": "Bypass Proxy",
+            "type": "boolean",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "title": "RuntimeConfigUpdateRequest"
+      },
+      "SegmentRequest": {
+        "properties": {
+          "image_b64": {
+            "type": "string",
+            "maxLength": 8000000,
+            "minLength": 1,
+            "title": "Image B64"
+          },
+          "point_x": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Point X"
+          },
+          "point_y": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Point Y"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image_b64",
+          "point_x",
+          "point_y"
+        ],
+        "title": "SegmentRequest"
+      },
+      "StartTrackingRequest": {
+        "properties": {
+          "pipeline": {
+            "type": "string",
+            "title": "Pipeline"
+          },
+          "device_name": {
+            "type": "string",
+            "title": "Device Name"
+          },
+          "control": {
+            "type": "string",
+            "title": "Control"
+          },
+          "spatial_description": {
+            "type": "string",
+            "title": "Spatial Description",
+            "default": ""
+          },
+          "anchor_ref": {
+            "type": "string",
+            "title": "Anchor Ref",
+            "default": ""
+          },
+          "task_repr": {
+            "title": "Task Repr",
+            "additionalProperties": true,
+            "type": "object",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "pipeline",
+          "device_name",
+          "control"
+        ],
+        "title": "StartTrackingRequest"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "ToolKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Tool-Key"
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "https://replace-with-your-public-backend.invalid"
+    }
+  ],
+  "security": [
+    {
+      "ToolKey": []
+    }
+  ]
+}

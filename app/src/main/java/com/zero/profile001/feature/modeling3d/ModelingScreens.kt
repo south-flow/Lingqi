@@ -1,5 +1,9 @@
 package com.zero.profile001
 
+import com.zero.profile001.ui.theme.LingqiColors
+
+import com.zero.profile001.feature.modeling3d.retainFramesForSupplement
+
 /** 3D建模模块：负责环绕采集、帧缓存上传与建模结果展示。 */
 
 import android.Manifest
@@ -228,11 +232,12 @@ private enum class CapturePhase {
 
 private data class ThreeDModelingRequest(
     val knowledge: StructuredManualKnowledge?,
-    val frameDataUrls: List<String>
+    val frameDataUrls: List<String>,
+    val captureMode: String
 )
 
 @Composable
-fun ThreeDScanScreen(onBack: () -> Unit) {
+fun ThreeDScanScreen(onBack: () -> Unit, archiveId: String? = null) {
     // 3D流程：导入说明书 -> 建锚 -> 环绕采集 -> 调用后端建模。
     val context = LocalContext.current
     val store = remember(context) { LocalAppStore(context) }
@@ -262,10 +267,33 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
     var selectedFileName by remember { mutableStateOf<String?>(null) }
     var lastModelingRequest by remember { mutableStateOf<ThreeDModelingRequest?>(null) }
     val capturedFrameDataUrls = remember { mutableStateListOf<String>() }
+    var captureMode by remember { mutableStateOf("orbit") }
+    var supplementCapture by remember { mutableStateOf(false) }
+    var cameraStarted by remember { mutableStateOf(false) }
+    var snapshotProvider by remember { mutableStateOf<(() -> Bitmap?)?>(null) }
+
+    var modelingKnowledge by remember(archiveId) { mutableStateOf(if (archiveId == null) TechRouteKnowledgeStore.latestKnowledge else null) }
+    LaunchedEffect(archiveId) {
+        if (archiveId != null) {
+            val archive = withContext(Dispatchers.IO) { ModelArchives.load(context, archiveId) }
+            showModelingWorkspace = true
+            if (archive != null) {
+                latestModelingResult = archive.result
+                captureMode = archive.captureMode ?: "orbit"
+                modelingKnowledge = archive.knowledge
+                capturedFrameDataUrls.clear()
+                capturedFrameDataUrls.addAll(archive.frames)
+                phase = CapturePhase.Done
+            } else {
+                modelingError = "模型文件不存在或已损坏，请重新拍摄。"
+            }
+        }
+    }
 
     fun currentModelingRequest() = ThreeDModelingRequest(
-        knowledge = TechRouteKnowledgeStore.latestKnowledge,
-        frameDataUrls = capturedFrameDataUrls.toList()
+        knowledge = modelingKnowledge,
+        frameDataUrls = capturedFrameDataUrls.toList(),
+        captureMode = captureMode
     )
 
     fun submitModelingRequest(request: ThreeDModelingRequest?) {
@@ -285,7 +313,9 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
             var failureDetail: String? = null
             val result = try {
                 withContext(Dispatchers.IO) {
-                    techRouteService.runThreeDModelingPipeline(request.knowledge, request.frameDataUrls)
+                    techRouteService.runThreeDModelingPipeline(request.knowledge, request.frameDataUrls, request.captureMode) { message ->
+                        scope.launch(Dispatchers.Main) { statusText = message }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -304,11 +334,15 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
                 val title = if (result.isTemplatePreview) "已生成 3D 模板预览" else "3D 模型完成"
                 statusText = "$title · ${result.gaussianCountText} · ${result.anchorCount} 个锚点"
                 phase = CapturePhase.Done
+                val savedArchive = withContext(Dispatchers.IO) {
+                    runCatching { ModelArchives.save(context, result, request.frameDataUrls, request.captureMode, request.knowledge) }.getOrNull()
+                }
                 store.prependHistory(
                     LocalAppStore.HistoryRecord(
                         title = title,
                         timeText = "刚刚",
-                        summary = "${result.gaussianCountText}，${result.anchorCount} 个锚点"
+                        summary = "${result.gaussianCountText}，${result.anchorCount} 个锚点" + if (savedArchive == null) "（模型保存失败）" else "",
+                        modelArchive = savedArchive
                     )
                 )
             }
@@ -320,15 +354,21 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
             onBack = { showModelingWorkspace = false },
             onBackHome = onBack,
             isLoading = modelingLoading,
+            progressText = statusText,
             result = latestModelingResult,
             errorText = modelingError,
-            onRetry = { submitModelingRequest(lastModelingRequest ?: currentModelingRequest()) }
+            onRetry = { submitModelingRequest(lastModelingRequest ?: currentModelingRequest()) },
+            canSupplement = capturedFrameDataUrls.isNotEmpty(),
+            onCapture = { supplement ->
+                supplementCapture = supplement
+                cameraStarted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                showModelingWorkspace = false
+                phase = CapturePhase.AimingAnchor
+            }
         )
         return
     }
 
-    var cameraStarted by remember { mutableStateOf(false) }
-    var snapshotProvider by remember { mutableStateOf<(() -> Bitmap?)?>(null) }
 
     val manualPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -338,12 +378,20 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
             selectedFileName = name?.let { "说明书已导入：$it" } ?: "说明书已导入"
             store.addRecentMedia(uri.toString())
             scope.launch {
-                statusText = "AndesVL解析说明书中…"
-                val knowledge = withContext(Dispatchers.IO) {
-                    techRouteService.buildStructuredKnowledgeFromManual(context, uri)
+                statusText = "正在解析说明书…"
+                val knowledge = try {
+                    withContext(Dispatchers.IO) {
+                        techRouteService.buildStructuredKnowledgeFromManual(context, uri)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    statusText = "说明书解析失败：${failure.message ?: "请检查后端设置"}"
+                    return@launch
                 }
                 if (knowledge != null) {
                     TechRouteKnowledgeStore.latestKnowledge = knowledge
+                    modelingKnowledge = knowledge
                     statusText = "结构化知识完成：${knowledge.controls.size} 个控件"
                     store.prependHistory(
                         LocalAppStore.HistoryRecord(
@@ -380,12 +428,12 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
             }
             CapturePhase.AimingAnchor -> {
                 orbitProgress = 0f
-                statusText = "先对准锚点：将中心点对准物体中心"
+                statusText = if (supplementCapture && captureMode == "turntable") "补拍：手机和转台位置不变，缓慢转动物体，避免手遮挡；点击开始采集" else if (supplementCapture) "补拍：物体和摆放保持不变，从已拍视角缓慢移向缺失侧，保持重叠；点击开始采集" else "首帧请将整个物体放在中央一半宽、六成高的区域内，勿贴边"
             }
             CapturePhase.Orbiting -> {
-                statusText = "绕物体旋转一周（360°）"
+                statusText = if (supplementCapture) "正在补拍：重点拍缺失侧和顶部，完整入镜，与旧视角保持重叠" else if (captureMode == "turntable") "手机固定，缓慢转动物体一周；完整入镜，避免手遮挡目标" else "缓慢绕物体一周并改变拍摄高度，始终保持整个物体入镜"
                 orbitProgress = 0f
-                val durationMs = 20_000
+                val durationMs = 40_000
                 val tickMs = 80
                 val steps = (durationMs / tickMs).coerceAtLeast(1)
                 for (i in 0..steps) {
@@ -398,7 +446,7 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
                 }
             }
             CapturePhase.AnchorLocked -> {
-                statusText = "锚点已建立：可继续拍摄或生成模型"
+                statusText = if (supplementCapture) "补拍完成，将合并原照片重新建模" else "照片采集完成；实际视角覆盖将由后端检查"
                 orbitProgress = 1f
             }
             CapturePhase.Generating -> {
@@ -415,25 +463,35 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
         while (phase == CapturePhase.Orbiting) {
             snapshotProvider?.invoke()?.let { frame ->
                 val dataUrl = bitmapToJpegDataUrl(frame)
-                if (dataUrl.isNotBlank()) {
-                    if (capturedFrameDataUrls.size >= 150) {
-                        capturedFrameDataUrls.removeAt(0)
-                    }
+                if (dataUrl.isNotBlank() && capturedFrameDataUrls.size < 180) {
+                    // Preserve the guided first frame: it defines the target region.
                     capturedFrameDataUrls += dataUrl
                 }
             }
-            delay(130)
+            delay(300)
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFEFF7F0))
+            .background(LingqiColors.Background)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            com.zero.profile001.ui.util.PageBackHeader(onBack, if (supplementCapture) "补拍缺失视角" else "3D 拍摄")
+            if (phase == CapturePhase.Idle || phase == CapturePhase.AimingAnchor) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(enabled = !supplementCapture, onClick = { captureMode = "orbit" }) {
+                        Text(if (captureMode == "orbit") "✓ 手机绕拍" else "手机绕拍")
+                    }
+                    TextButton(enabled = !supplementCapture, onClick = { captureMode = "turntable" }) {
+                        Text(if (captureMode == "turntable") "✓ 转台拍摄" else "转台拍摄")
+                    }
+                }
+                Text(if (supplementCapture) "补拍沿用原拍摄模式；更换场景请重新拍摄。" else if (captureMode == "turntable") "固定手机，转动物体；目标完整放进框内，建模时先去背景。" else "物体保持不动，拿手机缓慢环绕。", fontSize = 12.sp)
+            }
             Box(
                 modifier = Modifier
                     .weight(6.8f)
@@ -448,7 +506,9 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
                     cameraStarted = cameraStarted,
                     onStartOrbit = {
                         if (phase == CapturePhase.AimingAnchor) {
+                            val retained = if (supplementCapture) retainFramesForSupplement(capturedFrameDataUrls) else emptyList()
                             capturedFrameDataUrls.clear()
+                            capturedFrameDataUrls.addAll(retained)
                             lastModelingRequest = null
                             latestModelingResult = null
                             modelingError = null
@@ -472,6 +532,7 @@ fun ThreeDScanScreen(onBack: () -> Unit) {
                         .padding(horizontal = 4.dp),
                     onStartScan = {
                         if (phase != CapturePhase.Orbiting && phase != CapturePhase.Generating) {
+                            if (phase != CapturePhase.AimingAnchor) supplementCapture = false
                             val hasPermission =
                                 ContextCompat.checkSelfPermission(
                                     context,
@@ -506,10 +567,14 @@ private fun ModelingInterfaceScreen(
     onBack: () -> Unit,
     onBackHome: () -> Unit,
     isLoading: Boolean,
+    progressText: String,
     result: ThreeDModelingResult?,
     errorText: String?,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    canSupplement: Boolean = false,
+    onCapture: (Boolean) -> Unit = {}
 ) {
+    BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -519,7 +584,9 @@ private fun ModelingInterfaceScreen(
     }
     var selectedAnchorIndex by remember(result) { mutableIntStateOf(0) }
     var currentStepIndex by remember(result) { mutableIntStateOf(0) }
-    var showMetaInfo by remember { mutableStateOf(false) }
+    var showMetaInfo by remember(result?.reconstructionId) {
+        mutableStateOf(result?.meshAsset?.archetype == "colmap_dense_mesh")
+    }
     var learningMode by remember { mutableStateOf(true) }
 
     val yawAnim = remember { Animatable(24f) }
@@ -642,6 +709,17 @@ private fun ModelingInterfaceScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            if (!isLoading && (result != null || errorText != null)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onCapture(true) }, enabled = canSupplement, modifier = Modifier.weight(1f)) {
+                        Text("补拍缺失视角")
+                    }
+                    TextButton(onClick = { onCapture(false) }) { Text("重新拍摄") }
+                }
+                Text("补拍会保留原照片；物体移动、翻面或更换后请选择重新拍摄。", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
             when {
                 isLoading -> {
                     Box(
@@ -657,7 +735,7 @@ private fun ModelingInterfaceScreen(
                         ) {
                             CircularProgressIndicator(color = Color(0xFF86EFAC))
                             Text(
-                                text = "正在处理拍摄视角并生成 3D 展示…",
+                                text = progressText,
                                 fontSize = 15.sp,
                                 color = Color.White.copy(alpha = 0.9f)
                             )
@@ -1050,7 +1128,7 @@ private fun CameraArea(
                     )
                 }
             } else {
-                CameraPreview(
+                ModelingCameraPreview(
                     modifier = Modifier
                         .fillMaxSize(),
                     onSnapshotProviderReady = { provider -> snapshotProvider = provider }
@@ -1120,6 +1198,21 @@ private fun CameraArea(
             )
         }
 
+        if (phase == CapturePhase.AimingAnchor && latestLiveFrame != null) {
+            val captured = latestLiveFrame!!
+            Canvas(Modifier.matchParentSize()) {
+                val scale = minOf(size.width / captured.width, size.height / captured.height)
+                val frameW = captured.width * scale
+                val frameH = captured.height * scale
+                val left = (size.width - frameW) / 2f
+                val top = (size.height - frameH) / 2f
+                drawRect(Color(0xFF86EFAC),
+                    topLeft = Offset(left + frameW * .25f, top + frameH * .20f),
+                    size = androidx.compose.ui.geometry.Size(frameW * .50f, frameH * .60f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+            }
+        }
+
         StatusPill(
             text = statusText,
             phase = phase,
@@ -1158,7 +1251,7 @@ private fun CornerBracket(
 }
 
 @Composable
-private fun CameraPreview(
+internal fun ModelingCameraPreview(
     modifier: Modifier = Modifier,
     onSnapshotProviderReady: (((() -> Bitmap?) -> Unit))? = null
 ) {
@@ -1168,6 +1261,7 @@ private fun CameraPreview(
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FIT_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
 
@@ -1191,7 +1285,7 @@ private fun CameraPreview(
         factory = { previewView }
     )
     LaunchedEffect(previewView) {
-        onSnapshotProviderReady?.invoke { previewView.bitmap }
+        onSnapshotProviderReady?.invoke { captureStreamingCameraFrame(previewView) }
     }
 }
 
@@ -1329,7 +1423,7 @@ private fun CaptureGuideOverlay(
                     .padding(bottom = 18.dp)
                     .height(38.dp)
             ) {
-                Text(text = "开始环绕", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(text = "开始采集", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             }
         }
     }
@@ -1670,7 +1764,7 @@ private fun SidePanel(
                         color = Color(0xFF064E3B)
                     )
                     Text(
-                        text = "先完成视角录入，再进入 3D 模式。进入 3D 模式前请导入说明书文件。",
+                        text = "选定拍摄模式并完成采集后即可建模。导入说明书可补充操作讲解。",
                         fontSize = 13.sp,
                         color = Color(0xB7064E3B),
                         lineHeight = 18.sp

@@ -1,5 +1,7 @@
 package com.zero.profile001
 
+import com.zero.profile001.ui.theme.LingqiColors
+
 /** 手册功能面板：组织导入入口、功能清单与左右侧信息区。 */
 
 import android.Manifest
@@ -554,7 +556,7 @@ private fun SegmentButton(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             
-            .background(if (selected) Color(0xFF4CAF50) else Color(0xFFE8F5E9))
+            .background(if (selected) LingqiColors.Primary else LingqiColors.Soft)
             .clickable { onClick() }
             .heightIn(min = 40.dp)
             .padding(vertical = 9.dp),
@@ -600,7 +602,7 @@ fun LeftPanel(
             onClick = onPickFile,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF4CAF50),
+                containerColor = LingqiColors.Primary,
                 contentColor = Color.White
             )
         ) {
@@ -617,7 +619,7 @@ fun LeftPanel(
             onClick = onStartAnalyze,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF4CAF50),
+                containerColor = LingqiColors.Primary,
                 contentColor = Color.White
             )
         ) {

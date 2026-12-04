@@ -27,9 +27,18 @@ class BackendConnectionProbe {
         }
         val started = System.nanoTime()
         return try {
-            val request = Request.Builder().url("$base/healthy").get().build()
+            val request = Request.Builder().url("$base/healthy").get()
+                .apply { AccountSession.tokenFor(base).takeIf { it.isNotEmpty() }?.let { header("Authorization", "Bearer $it") } }.build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
+                    if (response.code == 401) {
+                        client.newCall(Request.Builder().url("$base/health/live").get().build()).execute().use { live ->
+                            val status = runCatching { JsonParser().parse(live.peekBody(4096).string()).asJsonObject }.getOrNull()
+                            if (live.isSuccessful && status?.get("service")?.asString == "lingqi") {
+                                return BackendConnectionResult(true, "后端连接正常，需要使用该后端的账号登录。切换后请重新登录。")
+                            }
+                        }
+                    }
                     val hint = when (response.code) {
                         in 300..399 -> "地址发生跳转，请填写跳转后的后端根地址"
                         401, 403 -> "服务拒绝访问，请检查网关的访问要求"

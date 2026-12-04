@@ -1,5 +1,8 @@
 package com.zero.profile001.feature.social
 
+import com.zero.profile001.ui.theme.LingqiColors
+import com.zero.profile001.ThreeDScanScreen
+
 /** 社区模块：提供历史记录、社区动态、个人资料与设备列表页面。 */
 
 import android.content.ActivityNotFoundException
@@ -102,10 +105,16 @@ fun HistoryScreen(
     val context = LocalContext.current
     val store = remember(context) { LocalAppStore(context) }
     var records by remember { mutableStateOf(store.getHistory()) }
+    var openedModel by remember { mutableStateOf<String?>(null) }
+    if (openedModel != null) {
+        ThreeDScanScreen(onBack = { openedModel = null }, archiveId = openedModel)
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF5F5F5))
+            .background(LingqiColors.Background)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -131,8 +140,13 @@ fun HistoryScreen(
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(record.title, fontWeight = FontWeight.SemiBold, color = Color(0xFF212121))
-                            Text(record.timeText, fontSize = 12.sp, color = Color(0xFF9E9E9E))
+                            Text(record.timeText, fontSize = 12.sp, color = LingqiColors.Muted)
                             Text(record.summary, fontSize = 13.sp, color = Color(0xFF616161))
+                            if (record.modelArchive != null) {
+                                TextButton(onClick = { openedModel = record.modelArchive }) { Text("查看模型 / 补拍") }
+                            } else if (record.title.contains("3D")) {
+                                Text("此旧记录未保存模型，需重新建模后才能查看。", fontSize = 12.sp)
+                            }
                         }
                     }
                 }
@@ -153,7 +167,8 @@ fun CommunityScreen() {
 fun CommunityScreen(
     onPostClick: (CommunityPost) -> Unit,
     isLoggedIn: Boolean = false,
-    onLoginRequired: () -> Unit = {}
+    onLoginRequired: () -> Unit = {},
+    onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val store = remember(context) { LocalAppStore(context) }
@@ -162,20 +177,21 @@ fun CommunityScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF5F5F5))
+            .background(LingqiColors.Background)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        com.zero.profile001.ui.util.PageBackHeader(onBack)
         if (!isLoggedIn) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                Button(onClick = onLoginRequired) { Text("请先登录") }
+                Button(onClick = onLoginRequired) { Text("进入本机体验") }
             }
         }
-        Text("社区 · 产品共享与学习", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        Text("本机交流记录（不联网发布）", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(
                 onClick = { if (isLoggedIn) showCreatePost = true else onLoginRequired() },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50), contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = LingqiColors.Primary, contentColor = Color.White),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("发布")
@@ -207,23 +223,24 @@ fun CommunityScreen(
     }
 
     if (showCreatePost) {
-        CreatePostDialog(
-            onDismiss = { showCreatePost = false },
-            onPublish = { title, content ->
-                val id = "p_${System.currentTimeMillis()}"
-                store.upsertCommunityPost(
+        val author = com.zero.profile001.tech.AccountSession.current?.username ?: "我"
+        CreatePhotoPostDialog(
+            onDismiss = { posts = store.getCommunityPosts(); showCreatePost = false },
+            onPublish = { title, content, images ->
+                val id = "p_${java.util.UUID.randomUUID()}"
+                store.publishCommunityPost(
                     LocalAppStore.CommunityPost(
                         id = id,
                         tag = "分享",
                         tagColor = "#4CAF50",
                         timeText = nowText(),
                         title = title,
-                        author = "我",
-                        content = content
+                        author = author,
+                        content = content,
+                        imageUri = images.firstOrNull(),
+                        imageUris = images
                     )
                 )
-                posts = store.getCommunityPosts()
-                showCreatePost = false
             }
         )
     }
@@ -238,28 +255,7 @@ private fun CommunityPostCardVertical(post: CommunityPost, onClick: (CommunityPo
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(post.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Box(modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(16.dp))) {
-                if (post.imageUri.isNullOrBlank()) {
-                    Image(
-                        painter = painterResource(id = R.drawable._4),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    val context = LocalContext.current
-                    val bmp = remember(post.imageUri) {
-                        runCatching {
-                            context.contentResolver.openInputStream(Uri.parse(post.imageUri))?.use { input -> BitmapFactory.decodeStream(input) }
-                        }.getOrNull()
-                    }
-                    if (bmp != null) {
-                        Image(bitmap = bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    } else {
-                        Image(painter = painterResource(id = R.drawable._4), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    }
-                }
-            }
+            CommunityPhotoGrid(postImages(post), previewLimit = 3)
             Text(post.content, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, color = Color(0xFF616161))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 MetaChip(R.drawable.ic_eye, post.views.toString())
@@ -286,9 +282,9 @@ fun CommunityPostDetailScreen(post: CommunityPost, onBack: () -> Unit) {
     var currentPost by remember { mutableStateOf(store.getCommunityPosts().firstOrNull { it.id == post.id } ?: post) }
     val tagColor = remember(post.tagColor) {
         runCatching { Color(android.graphics.Color.parseColor(post.tagColor)) }
-            .getOrDefault(Color(0xFF4CAF50))
+            .getOrDefault(LingqiColors.Primary)
     }
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF5F5F5))) {
+    Column(modifier = Modifier.fillMaxSize().background(LingqiColors.Background)) {
         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "返回") }
             Text(post.tag, color = tagColor)
@@ -299,7 +295,8 @@ fun CommunityPostDetailScreen(post: CommunityPost, onBack: () -> Unit) {
                 Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(post.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                        Text(post.content, lineHeight = 20.sp, color = Color(0xFF424242))
+                        if (post.content.isNotBlank()) Text(post.content, lineHeight = 20.sp, color = LingqiColors.Ink)
+                        CommunityPhotoGrid(postImages(currentPost))
                         HorizontalDivider()
                         Text("评论区", fontWeight = FontWeight.SemiBold)
                         if (currentPost.comments.isEmpty()) {
@@ -358,21 +355,26 @@ fun ProfileScreen(
     onHistoryClick: () -> Unit = {},
     myDeviceCount: Int = 0,
     isLoggedIn: Boolean = false,
-    onLoginRequired: () -> Unit = {}
+    onLoginRequired: () -> Unit = {},
+    onBack: () -> Unit = {},
+    onExitSession: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val store = remember(context) { LocalAppStore(context) }
     val parsedRecordCount = remember(store) { store.getHistory().size }
     val qaCount = remember(store) { store.getCommunityPosts().sumOf { it.comments.size } }
+    var infoTitle by remember { mutableStateOf<String?>(null) }
+    var infoText by remember { mutableStateOf("") }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var backendAddress by remember { mutableStateOf(TechRouteConfig.HTTP_BASE_URL) }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFFF5F5F5)).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(if (isLoggedIn) "AI在西元前" else "请先登录", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { if (!isLoggedIn) onLoginRequired() })
+    Column(Modifier.fillMaxSize().background(LingqiColors.Background).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        com.zero.profile001.ui.util.PageBackHeader(onBack)
+        Text(com.zero.profile001.tech.AccountSession.current?.username ?: "未登录", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { if (!isLoggedIn) onLoginRequired() })
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DataCard("我的设备", myDeviceCount.toString(), Modifier.weight(1f)) { if (isLoggedIn) onMyDevicesClick() else onLoginRequired() }
             DataCard("解析记录", parsedRecordCount.toString(), Modifier.weight(1f)) { onHistoryClick() }
-            DataCard("AI问答", qaCount.toString(), Modifier.weight(1f))
+            DataCard("本机评论", qaCount.toString(), Modifier.weight(1f))
         }
         Card(
             onClick = { showSettingsDialog = true },
@@ -386,7 +388,7 @@ fun ProfileScreen(
                 Text("切换网络 · 常用地址 · 连接检测", fontSize = 12.sp, color = Color(0xFF1565C0))
             }
         }
-        MenuSectionCard("我的功能", listOf(MenuItem("我的设备", Icons.Default.Devices), MenuItem("历史记录", Icons.Default.History), MenuItem("收藏夹", Icons.Default.Bookmark), MenuItem("我的评价", Icons.Default.Star)), Modifier.fillMaxWidth()) {
+        MenuSectionCard("我的功能", listOf(MenuItem("我的设备", Icons.Default.Devices), MenuItem("历史记录", Icons.Default.History)), Modifier.fillMaxWidth()) {
             when (it.title) {
                 "我的设备" -> if (isLoggedIn) onMyDevicesClick() else onLoginRequired()
                 "历史记录" -> onHistoryClick()
@@ -396,9 +398,26 @@ fun ProfileScreen(
             when (it.title) {
                 "设置" -> showSettingsDialog = true
                 "关于我们" -> Toast.makeText(context, "灵用指南 · 基于空间理解与标注的智能说明书", Toast.LENGTH_SHORT).show()
-                else -> Toast.makeText(context, "${it.title}功能正常", Toast.LENGTH_SHORT).show()
+                "帮助与反馈" -> {
+                    infoTitle = "使用帮助"
+                    infoText = "先在后端连接中检测服务，再导入真实说明书。扫码只能查询已导入的设备；未知条码请先导入。\n3D 建模请选择环绕或转台模式；在历史记录中打开模型可补拍。\n若操作失败，请记录页面错误提示、发生时间和操作步骤，反馈给项目团队。"
+                }
+                "隐私政策" -> {
+                    infoTitle = "数据使用说明"
+                    infoText = "用户名和密码发送至你连接的项目后端验证，密码加盐哈希保存；App 不保存密码，登录凭证仅保留在内存。设备和历史记录在手机按账号保存，首次登录继承旧版本机记录。后端目前是团队共享工作区，登录成员共用说明书与建模资源，不是个人私有云盘。\n说明书、问题和图片可能发送至后端配置的模型服务。公网连接需部署 HTTPS。卸载会删除本机数据，不会删除后端账号或文件。"
+                }
             }
         }
+        androidx.compose.material3.OutlinedButton(onClick = onExitSession, modifier = Modifier.fillMaxWidth()) { Text("退出登录") }
+    }
+
+    if (infoTitle != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { infoTitle = null },
+            title = { Text(infoTitle.orEmpty()) },
+            text = { Text(infoText) },
+            confirmButton = { TextButton(onClick = { infoTitle = null }) { Text("关闭") } }
+        )
     }
 
     if (showSettingsDialog) {
@@ -411,39 +430,7 @@ fun ProfileScreen(
 
 @Composable
 fun LoginScreen(onBack: () -> Unit, onLoginSuccess: () -> Unit) {
-    val context = LocalContext.current
-    var account by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var agreed by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "返回") }
-            Text("登录", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        }
-        OutlinedTextField(value = account, onValueChange = { account = it }, label = { Text("手机号/用户名") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("密码") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = agreed, onCheckedChange = { agreed = it })
-            Text("已阅读并同意《用户协议》和《隐私政策》", fontSize = 12.sp, modifier = Modifier.clickable { agreed = !agreed })
-        }
-        // 登录判定入口：协议勾选 + 账号密码校验。
-        Button(onClick = {
-            val a = account.trim()
-            val p = password
-            when {
-                a.isBlank() || p.isBlank() -> Toast.makeText(context, "请输入账号和密码", Toast.LENGTH_SHORT).show()
-                !agreed -> Toast.makeText(context, "请先勾选协议", Toast.LENGTH_SHORT).show()
-                else -> {
-                    // 本地 demo 账号会让功能“看起来不真实”；这里采用离线可运行的轻量登录：
-                    // 只要输入非空并同意协议即可进入（真实账号体系应接入后端鉴权）。
-                    Toast.makeText(context, "登录成功", Toast.LENGTH_SHORT).show()
-                    onLoginSuccess()
-                }
-            }
-        }, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-            Text("登录")
-        }
-    }
+    AccountLoginScreen(onBack, onLoginSuccess)
 }
 
 @Composable
@@ -455,7 +442,7 @@ fun DataCard(title: String, count: String, modifier: Modifier = Modifier, onClic
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(count, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color(0xFF4CAF50))
+        Text(count, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = LingqiColors.Primary)
         Text(title, fontSize = 12.sp, color = Color(0xFF666666))
     }
 }
@@ -470,7 +457,7 @@ fun MenuSectionCard(title: String, menuItems: List<MenuItem>, modifier: Modifier
         Text(title, modifier = Modifier.padding(14.dp), fontWeight = FontWeight.SemiBold)
         menuItems.forEach { item ->
             Row(modifier = Modifier.fillMaxWidth().clickable { onMenuItemClick(item) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(item.icon, contentDescription = null, tint = Color(0xFF4CAF50), modifier = Modifier.size(16.dp))
+                Icon(item.icon, contentDescription = null, tint = LingqiColors.Primary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(item.title, modifier = Modifier.weight(1f))
             }
@@ -488,7 +475,7 @@ fun MyDevicesScreen(
     var selectedDevice by remember { mutableStateOf<MyDevice?>(null) }
     val filtered = remember(keyword, devices) { if (keyword.isBlank()) devices else devices.filter { it.name.contains(keyword.trim(), true) } }
     val grouped = remember(filtered) { filtered.groupBy { it.type } }
-    Column(Modifier.fillMaxSize().background(Color(0xFFF5F5F5)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().background(LingqiColors.Background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "返回") }
             Text("我的设备", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -514,9 +501,9 @@ fun MyDevicesScreen(
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(device.name, fontWeight = FontWeight.SemiBold)
-                                Text(device.model, fontSize = 13.sp, color = Color(0xFF757575))
+                                Text(device.model, fontSize = 13.sp, color = LingqiColors.Muted)
                             }
-                            Text("查看 >", fontSize = 12.sp, color = Color(0xFF4CAF50))
+                            Text("查看 >", fontSize = 12.sp, color = LingqiColors.Primary)
                         }
                     }
                 }
@@ -624,38 +611,3 @@ private suspend fun openDeviceAttachment(context: android.content.Context, uri: 
     }
 }
 
-@Composable
-private fun CreatePostDialog(
-    onDismiss: () -> Unit,
-    onPublish: (title: String, content: String) -> Unit
-) {
-    var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("发布帖子", fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("标题") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = content,
-                    onValueChange = { content = it },
-                    label = { Text("内容") },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp)
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onPublish(title.trim(), content.trim()) },
-                enabled = title.isNotBlank() && content.isNotBlank()
-            ) { Text("发布") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
-}

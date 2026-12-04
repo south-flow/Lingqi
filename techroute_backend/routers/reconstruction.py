@@ -90,7 +90,7 @@ def v2_reconstruction_render_views(reconstruction_id: str, payload: Reconstructi
         return error_response(409, "reconstruction_no_frames", "No frames available for rendering.", f"reconstruction_id={reconstruction_id}")
 
     device_id = req.get("device_id", "")
-    real_geometry = result.get("geometry_source") == "colmap_sparse"
+    real_geometry = result.get("geometry_source") in {"colmap_sparse", "colmap_dense_mesh"}
     rendered_images = {} if real_geometry else collect_rendered_view_images(device_id=device_id, explicit_dir=result.get("output_dir"))
     pose_views = load_pose_views(result.get("poses_url"), device_id)
     views_by_id = {view["view_id"]: view for view in pose_views}
@@ -184,6 +184,11 @@ def v2_reconstruction_create(request: ReconstructionCreateRequest):
         return error_response(413, "frames_too_large", "Total encoded images must not exceed 256 MB.")
     if any(len(data) > 12_000_000 or not data.startswith(("data:image/jpeg;base64,", "data:image/png;base64,")) for data in request.frame_data_urls):
         return error_response(400, "invalid_frame", "Use JPEG or PNG data URLs, up to 9 MB per image.")
+    if request.use_real_pipeline:
+        if not reconstruction_engine.available():
+            return error_response(503, "reconstruction_unavailable", "真实 3D 重建不可用：后端 PyCOLMAP 未安装或无法加载。请修复后端依赖后重试。")
+        if len(request.frame_paths) + len(request.frame_data_urls) < 4:
+            return error_response(400, "insufficient_views", "实物重建至少需要 4 张有重叠的不同视角照片。")
     task_id = str(uuid.uuid4())
     safe_dump = request.model_dump(exclude={"run_command", "output_dir", "frame_data_urls"})
     runtime.create_task(
@@ -222,12 +227,14 @@ def run_reconstruction_task(task_id: str, req: ReconstructionCreateRequest) -> N
             img.save(fp, format="JPEG", quality=90)
             frame_paths.append(str(fp))
         mode = os.environ.get("TECHROUTE_BACKEND_MODE")
-        real_geometry = req.use_real_pipeline and (
-            mode == "full" or (mode == "basic" and reconstruction_engine.available())
-        )
+        real_geometry = req.use_real_pipeline
         if real_geometry:
             with _reconstruction_lock:
-                asset, poses = reconstruction_engine.reconstruct_frames(frame_paths, out_dir / "colmap")
+                asset, poses = reconstruction_engine.reconstruct_frames(frame_paths, out_dir / "colmap",
+                    surface=req.reconstruction_quality == 'surface', target_box=req.target_box,
+                    capture_mode=req.capture_mode,
+                    progress=lambda stage, percent, message: runtime.update_task(task_id,
+                        {'stage':stage,'progress':percent,'message':message}))
         else:
             asset = recon_assets.build_procedural_3d_asset(
                 device_id=req.device_id, target_controls=max(1, min(64, req.target_controls)), frame_paths=frame_paths,
@@ -236,7 +243,7 @@ def run_reconstruction_task(task_id: str, req: ReconstructionCreateRequest) -> N
         geometry_source = asset.get("geometry_source", "template")
         point_cloud = asset["point_cloud"]
         anchors = asset["control_anchors"]
-        recon_assets.write_ply_point_cloud(model_path, point_cloud)
+        recon_assets.write_ply_asset(model_path, asset)
         recon_assets.render_asset_preview_png(asset, preview_path)
         storage_service.save_json(pose_path, poses)
         storage_service.save_json(mesh_path, asset)
@@ -245,9 +252,11 @@ def run_reconstruction_task(task_id: str, req: ReconstructionCreateRequest) -> N
             {
                 "status": "succeeded",
                 "state": "done",
+                "stage": "complete", "progress": 100,
                 "result": {
                     "reconstruction_id": task_id,
                     "geometry_source": geometry_source,
+                    "quality": asset.get('quality', {}),
                     "anchor_localization": real_geometry and mode == "full",
                     "archetype": asset.get("archetype"),
                     "point_cloud_count": len(point_cloud),

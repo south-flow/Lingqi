@@ -1,0 +1,5 @@
+最新版交付：包含真实账号注册登录、社区多图、UI及返回入口、3D重建改进、本地智能体编排。
+根目录 Lingqi-Android.apk 可安装。Windows 后端使用 Start-Backend-WiFi.cmd，先安装 Python 和 techroute_backend/requirements-full.txt 依赖。
+不含个人 API 密钥、用户数据或账号库。将 techroute_backend/.env.example 复制为 .env，填写使用者自己的 API 密钥。
+完整离线资料包（含 SAM2 权重）见本仓库 Releases；Git 源码不包含大模型权重。
+新电脑建议下载完整版解压使用。新版 APK 需配套支持账号的后端。

@@ -11,6 +11,49 @@ from techroute_backend.routers import reconstruction as route
 from techroute_backend.services import state, storage
 
 
+def test_export_preserves_recovered_detail_above_old_3500_point_limit():
+    import numpy as np
+    from types import SimpleNamespace
+    from techroute_backend.services.reconstruction_engine import export_model
+    rng = np.random.default_rng(123)
+    points = {i: SimpleNamespace(xyz=xyz, color=np.array([120, 140, 160]))
+              for i, xyz in enumerate(rng.uniform(-1, 1, (5000, 3)))}
+    asset, _ = export_model(SimpleNamespace(points3D=points, images={}), {})
+    assert len(asset["point_cloud"]) == 5000
+    assert asset["quality"]["recovered_points"] == 5000
+
+
+def test_real_reconstruction_does_not_silently_return_template_without_dependency():
+    with patch.object(route.reconstruction_engine, "available", return_value=False), TestClient(app) as client:
+        response = client.post("/v2/reconstruction/jobs", json={"device_id": "test", "use_real_pipeline": True})
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "reconstruction_unavailable"
+
+
+def test_broken_native_extension_does_not_crash_health_check():
+    with patch.object(route.reconstruction_engine, "load_tool", side_effect=RuntimeError("native library blocked")):
+        assert route.reconstruction_engine.available() is False
+        with TestClient(app) as client:
+            assert client.get("/healthy").status_code == 200
+
+
+def test_real_reconstruction_rejects_insufficient_views():
+    with patch.object(route.reconstruction_engine, "available", return_value=True), TestClient(app) as client:
+        response = client.post("/v2/reconstruction/jobs", json={"device_id": "test", "use_real_pipeline": True})
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "insufficient_views"
+
+
+def test_image_manual_without_visual_model_reports_configuration_problem():
+    import pytest
+    from techroute_backend.routers import manual
+    from techroute_backend.schemas import ManualIngestRequest
+    encoded = storage.encode_pil_to_b64(Image.new("RGB", (32, 32), "white"), fmt="PNG")
+    with patch.object(manual.llm_service, "is_configured", return_value=False):
+        with pytest.raises(ValueError, match="视觉模型"):
+            manual.build_manual_knowledge(ManualIngestRequest(image_data_urls=[f"data:image/png;base64,{encoded}"]))
+
+
 def test_legacy_template_generates_downloadable_assets():
     with tempfile.TemporaryDirectory() as tmp, patch.object(storage, "RECON_DIR", Path(tmp)), patch.object(state, "TASK_DB_PATH", Path(tmp) / "tasks.db"):
         state.init_task_store()

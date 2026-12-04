@@ -50,7 +50,7 @@ def parse_events(lines):
                 raise ValueError()
             kind = event.get("event")
             data = event.get("data") or {}
-            if kind in {"error", "exception", "node_wait"}:
+            if kind in {"error", "exception", "node_wait", "workflow_blocked"}:
                 raise AgentArtsError("agentarts_execution_failed_or_waiting")
             if kind == "workflow_finished":
                 state = data.get("status") or {}
@@ -59,7 +59,10 @@ def parse_events(lines):
                 answer = (data.get("outputs") or {}).get("responseContent")
                 if not isinstance(answer, str) or not answer.strip():
                     raise AgentArtsError("agentarts_empty_answer")
-                return {"answer": answer.strip(), "execution_id": data.get("execution_id", "")}
+                execution_id = data.get("execution_id")
+                if not isinstance(execution_id, str) or not execution_id.strip():
+                    raise AgentArtsError("agentarts_missing_execution_id")
+                return {"answer": answer.strip(), "execution_id": execution_id}
         except (ValueError, TypeError, AttributeError, UnicodeError) as exc:
             raise AgentArtsError("agentarts_invalid_response") from exc
     raise AgentArtsError("agentarts_incomplete_stream")

@@ -11,7 +11,7 @@ import com.zero.profile001.tech.StructuredManualKnowledge
  */
 class LocalAppStore internal constructor(private val sp: SharedPreferences) {
     constructor(context: Context) : this(
-        context.applicationContext.getSharedPreferences("profile001.local_store.v1", Context.MODE_PRIVATE)
+        accountPreferences(context)
     )
 
     private val gson = Gson()
@@ -19,7 +19,8 @@ class LocalAppStore internal constructor(private val sp: SharedPreferences) {
     data class HistoryRecord(
         val title: String,
         val timeText: String,
-        val summary: String
+        val summary: String,
+        val modelArchive: String? = null
     )
 
     data class CommunityPost(
@@ -33,7 +34,8 @@ class LocalAppStore internal constructor(private val sp: SharedPreferences) {
         val imageUri: String? = null,
         val views: Int = 0,
         val likes: Int = 0,
-        val comments: List<Comment> = emptyList()
+        val comments: List<Comment> = emptyList(),
+        val imageUris: List<String> = emptyList()
     )
 
     data class Comment(
@@ -98,6 +100,7 @@ class LocalAppStore internal constructor(private val sp: SharedPreferences) {
             val id = post.id.orEmpty()
             if (id.isBlank()) return@mapNotNull null
             val comments: List<Comment?>? = post.comments
+            val images: List<String?>? = post.imageUris
             CommunityPost(
                 id = id,
                 tag = post.tag.orEmpty(),
@@ -109,7 +112,8 @@ class LocalAppStore internal constructor(private val sp: SharedPreferences) {
                 imageUri = post.imageUri,
                 views = post.views,
                 likes = post.likes,
-                comments = comments.orEmpty().filterNotNull()
+                comments = comments.orEmpty().filterNotNull(),
+                imageUris = (images.orEmpty().filterNotNull() + listOfNotNull(post.imageUri)).filter { it.isNotBlank() }.distinct().take(9)
             )
         }
 
@@ -118,6 +122,14 @@ class LocalAppStore internal constructor(private val sp: SharedPreferences) {
         val idx = current.indexOfFirst { it.id == post.id }
         if (idx >= 0) current[idx] = post else current.add(0, post)
         writeList(KEY_COMMUNITY_POSTS, current)
+    }
+
+    /** Publishing must finish on disk before temporary picture ownership is released. */
+    fun publishCommunityPost(post: CommunityPost) {
+        require(post.title.isNotBlank() && (post.content.isNotBlank() || post.imageUris.isNotEmpty())) { "请填写标题，并添加正文或图片。" }
+        require(post.imageUris.size <= 9) { "每帖最多 9 张图片。" }
+        val current = listOf(post) + getCommunityPosts().filterNot { it.id == post.id }
+        check(sp.edit().putString(KEY_COMMUNITY_POSTS, gson.toJson(current)).commit()) { "保存失败，请检查手机剩余空间。" }
     }
 
     fun addComment(postId: String, comment: Comment) {
@@ -209,6 +221,26 @@ class LocalAppStore internal constructor(private val sp: SharedPreferences) {
     }
 
     companion object {
+        private fun accountPreferences(context: Context): SharedPreferences {
+            val app = context.applicationContext
+            val user = com.zero.profile001.tech.AccountSession.current?.id
+            val legacy = app.getSharedPreferences("profile001.local_store.v1", Context.MODE_PRIVATE)
+            if (user == null) return legacy
+            val prefs = app.getSharedPreferences("profile001.account.$user", Context.MODE_PRIVATE)
+            val migration = app.getSharedPreferences("profile001.account_migration", Context.MODE_PRIVATE)
+            synchronized(LocalAppStore::class.java) {
+                val owner = migration.getString("legacy_owner", null)
+                if (owner == null) {
+                    // Preserve the existing owner's history for their first authenticated account.
+                    val editor = prefs.edit()
+                    legacy.all.forEach { (key, value) -> if (value is String) editor.putString(key, value) }
+                    check(editor.commit()) { "无法保存账号历史记录" }
+                    check(migration.edit().putString("legacy_owner", user).commit()) { "无法保存历史迁移状态" }
+                }
+            }
+            return prefs
+        }
+
         private const val KEY_HISTORY = "history.v1"
         private const val KEY_COMMUNITY_POSTS = "community.posts.v1"
         private const val KEY_DEVICES = "devices.v1"

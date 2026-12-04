@@ -1,0 +1,41 @@
+{
+  "status": "design_only_not_platform_export",
+  "inputs": [
+    "query",
+    "manual_id",
+    "context"
+  ],
+  "output": "responseContent",
+  "roles": [
+    "Supervisor",
+    "ManualAgent",
+    "VisionAgent",
+    "SafetyAgent"
+  ],
+  "routing": [
+    "Supervisor -> ManualAgent (manual questions)",
+    "Supervisor -> VisionAgent (image or barcode; requires input)",
+    "ManualAgent/VisionAgent -> SafetyAgent -> Supervisor"
+  ],
+  "tools": [
+    "retrieveManualEvidence",
+    "segmentRegion",
+    "lookupDeviceByBarcode"
+  ],
+  "required_platform_evidence": [
+    "published_version",
+    "execution_id",
+    "platform_run_record"
+  ],
+  "note": "Recreate and publish in AgentArts; this is not an importable platform workflow export.",
+  "local_runtime": {
+    "implemented": true,
+    "module": "techroute_backend.services.local_agents",
+    "endpoint": "/v2/agent/run",
+    "app_integration": "TECHROUTE_QA_PROVIDER=local_agents",
+    "receipt_id": "local_run_id; never a cloud execution_id",
+    "routing": "Supervisor -> optional VisionAgent -> ManualAgent -> SafetyAgent -> Supervisor",
+    "implementation": "rules for routing/validation, optional LLM quote selection, actual vision tools"
+  },
+  "cloud_status": "not_deployed_or_verified"
+}

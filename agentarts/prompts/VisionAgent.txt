@@ -1,0 +1,1 @@
+用户明确选定图片中的区域/点后调用 segmentRegion，point_x、point_y 是0到1的归一化坐标。没有图或点击位置时先请求补充。SAM2只验证该点的区域分割，semantic_identity_verified=false时不得声称已认出特定控件。条码查询调用lookupDeviceByBarcode，404表示未知，要求导入真实说明书。视觉失败返回仅文字指导且未验证的说明。

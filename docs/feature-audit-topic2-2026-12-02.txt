@@ -1,0 +1,62 @@
+灵启解物：功能审查与 AgentArts 赛题对照（2026-12-02）
+
+结论
+本轮已修改正式代码并完成本机接口、Python、Android JVM 和构建验证。继续使用原硅基流动配置，未购买、部署或切换到华为云服务器。AgentArts 配置核查为 selected=false、configured=false，不能声称平台部署或赛题全部完成。
+
+一、具体缺陷和处理
+1. 扫码误匹配：设备名 A1 可能命中 A123456。改成已存条码完全匹配，或设备名完全匹配；未知条码仍返回404，不能凭条码生成操作指南。
+2. 问答误检索：仅共享“电”等一个汉字就能匹配无关控件。改成必须有中文二元组、英文/数字词或控件名证据后再排序。保守检索可能漏掉同义表达，尚非语义检索质量保证。
+3. 问答证据缺失：后端引用增加原文；手机显示参考片段、真实页码或“页码未知”，云端成功才显示execution_id。标注“检索参考，不代表逐句引用”。模型失败回退本地时明确提示。
+4. 历史补拍知识串设备：模型存档增加对应说明书知识，补拍从本档案恢复。旧档案缺知识时不拿其他设备最近导入的说明书替代；可重新导入当前设备说明书。恢复照片前清空旧列表。
+5. 个人页空入口：收藏夹、我的评价尚无实现，移除空入口，未伪造完成。帮助和数据使用说明改成可阅读内容，删除“功能正常”的虚假占位提示。
+6. 假登录：原本任意非空账号密码即“登录成功”。改成本机访客体验，不收集密码、不声称账号认证。社区标明本机记录、不联网发布；个人页原“AI问答”计数实际来自评论，改名为本机评论。
+7. 云端回执：工作流成功但缺execution_id不再计作成功；workflow_blocked按未完成处理，防止将等待用户输入的流程误当正常答案。
+8. 发布脚本：补入agentarts、eval及本次脚本/说明文件，避免提交包漏掉赛题改造代码。
+
+二、按截图赛题要求逐项对照
+A. 基于AgentArts构建、编排与部署：
+   已有运行时适配；补齐三项REST工具、OpenAPI导出工具、4个角色提示词和设计配置。
+   agentarts/workflow-design.json明确是设计稿，不是平台导出的可导入工作流。
+   尚缺平台实际搭建/发布、调用地址与密钥、公网可达工具地址和真实运行记录。这是核心未完成项。
+B. 可视化Demo展示功能与交互：
+   复用已有/demo，输入、实际执行轨迹、答案/证据三栏，支持正常问题、无关问题、未知条码场景和回执下载。手机端也显示证据。
+   后端步骤标backend，真正云端调用标agentarts；不伪造多个Agent活动。当前仅验证页面返回与脚本语法，本轮没有浏览器完整交互录像。
+C. 工具编排与知识接入价值：
+   retrieveManualEvidence：X-Tool-Key鉴权、只读检索真实导入说明书。
+   lookupDeviceByBarcode：同一独立鉴权，查询已导入条码/设备，未知返回404。
+   segmentRegion：鉴权、图片和归一化点校验、最多1024像素边长、30秒响应上限、单任务占用避免超时重试堆积。原生计算超时后会继续占用至结束，不谎称已取消。结果标semantic_identity_verified=false，不能据此认定按钮身份。
+   尚缺AgentArts知识库真实入库和多Agent协作运行日志。本地索引不等同平台知识库。
+D. 效果评估与调试优化：
+   eval/retrieval-cases.json含40条人工编写的合成检索回归问题；修复前36/40，修复后40/40。
+   仅证明这批回归用例通过，不是实际设备准确率。尚缺真实说明书人工标注数据、AgentArts与本地的A/B测试和真实设备操作成功率。
+E. 场景识别→架构→编排→调优→上线闭环：
+   场景定位：设备说明书理解、基于原文的操作指导、选区视觉辅助、可旋转的3D讲解。
+   当前有本地可运行链路及代码验证；云端上线和平台编排尚未完成，不能把本地服务写成已上线。
+F. 分享要求：
+   截图要求入围中国总决赛和全球总决赛作品发布分享，内容包括方案、知识库/语料、工具说明、指南及视频。当前未发布分享帖，也未录制本轮完整演示视频。
+
+三、平台可用后如何接入（无需现在购买资源）
+1. 将本项目工具后端部署至平台能访问的HTTPS地址，设置独立AGENTARTS_TOOL_KEY。127.0.0.1、局域网和adb reverse无法供云端插件调用。
+2. 在项目模块可导入的Python环境运行：python scripts/export_agent_tools.py --base-url https://你的实际后端 --output agentarts/tools-openapi.json。
+   tools-openapi.template.json的.invalid地址必须替换；它不是已部署服务。平台导入API插件，配置X-Tool-Key，逐项调试后发布。
+3. 在AgentArts按prompts/的角色职责搭建，优先先跑通检索问答工作流，再配置视觉与条码分支；视觉分支需显式传入图片和点击点，当前文字问答入口未自动传图。输入query/manual_id/context，最终输出responseContent。发布后复制真实调用地址和API Key。
+4. 在后端私有.env配置AGENTARTS_INVOKE_URL和AGENTARTS_API_KEY；验证前明确切换TECHROUTE_QA_PROVIDER=agentarts并重启。当前默认仍为local/硅基流动。平台失败会返回503，不自动冒充云端成功。
+5. 运行python scripts/verify_agentarts_live.py --backend https://实际后端 --manual-id 实际ID --query "设备问题" --output 私有证据目录/receipt.json。脚本拒绝本地来源或无execution_id的结果；成功回执仍需和平台运行记录、版本及手机录像核对。
+6. 导入有授权的真实设备说明书到平台知识库，保留manual_id隔离；再运行同一批有标注的问题比较。不能拿本地合成40题的成绩代替平台评测。
+
+四、验证证据（工作区migration_preflight）
+feature-audit-tests-final.log：89项Python测试+16项子测试通过。
+feature-audit-junit-final.log：32项Android JVM测试通过。因原Gradle测试启动器中文路径问题，使用新编译的运行时JAR和同一JUnit执行；中途旧JAR导致3项NoSuchMethodError，重建运行时JAR后全部通过，未更改断言掩盖失败。
+feature-audit-android-final.log：新版APK与单测编译成功。
+feature-audit-http.json：8项真实服务检查通过，含文本说明书导入、硅基流动问答（本次1891ms）、无关问题、未知条码、工具鉴权、Demo返回、既有照片贴图模型读取和健康状态。
+retrieval-before.json / retrieval-after.json：40条合成用例前后结果与本机耗时；仅本地检索，不是大模型推理耗时。
+demo-audit.js：提取自正式Demo脚本，node --check通过。
+当前未连接手机，本轮未安装或实机点击验收。图片/PDF解析、实时相机及新分割工具本轮主要由代码/回归测试覆盖，不能写成此次均完成真机端到端测试。3D重建完整实拍验证见photo-texture-planar-repair-2026-12-02.txt，本轮仅检查旧结果仍能访问。
+
+五、官方资料（2026-12-02核对）
+赛题要求依据用户提供截图。资源额度、范围与有效期以组委会最终通知为准，截图没有承诺不限量算力。
+运行时调用：https://support.huaweicloud.com/api-agentarts/InvokeRuntime.html
+最终成功事件与execution_id：https://support.huaweicloud.com/api-agentarts/agentarts_07_0056.html
+插件通过HTTP调用后端：https://support.huaweicloud.com/lowcode-agentarts/agentarts_05_0072.html
+发布工作流：https://support.huaweicloud.com/lowcode-agentarts/agentarts_05_0053.html
+API插件JSON导入：https://support.huaweicloud.com/lowcode-agentarts/agentarts_05_0128.html

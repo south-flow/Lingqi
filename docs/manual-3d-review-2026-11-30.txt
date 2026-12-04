@@ -1,0 +1,32 @@
+说明书与 3D 故障排查（2026-11-30）
+
+实际环境：起初本机 8000 端口没有后端；手机仅以 vivo X200s 文件传输设备出现，ADB 无设备。本轮未安装新版 APK，未完成手机 UI 验收。
+
+已修复：
+1. 说明书导入页面接住后台任务失败异常，避免异常逃出页面协程；取消协程仍正常传递。
+2. 说明书及 3D 创建请求不再吞掉 HTTP/网络错误，显示后端原因或连接检查提示；移除无关全局旧错误的展示。
+3. 3D 相机使用兼容预览与已有有效帧检查，避免采集未开始预览的黑帧。
+4. 实物重建请求不再静默降级模板；缺依赖和不足四张图分别明确报错。
+5. PyCOLMAP 调用改用 ImageReaderOptions.camera_model，兼容本轮实际安装的 4.2.1 API。
+6. PyCOLMAP 本地扩展加载失败时健康检查不再随 RuntimeError 崩溃。
+7. 无视觉模型时，图片/扫描 PDF/视频说明书给出明确配置要求。
+
+环境变化：PyCOLMAP 4.2.1 安装到工作区 .local-deps（本机 Python 3.14）。项目 requirements-full.txt 仍固定 3.13.0，未宣称本轮验证过该旧版本。最初单独导入出现 Windows 应用控制 DLL 错误，后续实际后端加载与真实引擎执行均成功，未更改系统安全策略。
+
+验证：主 APK 和 Android 测试 APK 构建成功；60 pytest、16 子测试通过；18/18 本机协议检查通过；合成平面视图经真实 PyCOLMAP 特征提取、匹配与增量重建后正常拒绝（不足有效初始视图），不能算真实三维重建成功。证据位于上级 migration_preflight/manual-3d-* 日志。
+
+本机后端已在 127.0.0.1:8000 启动，使用 .workbench/runtime/phone-acceptance 原验收数据，basic 模式，本轮禁用视觉分割模型加载，未配置视觉大模型，未调用付费服务。此环境支持文本规则导入、接口验证和本地 PyCOLMAP，不代表完整视觉模型能力。
+
+剩余：手机开启 USB 调试、安装修复版及端口转发；实际图片解析需有效视觉模型；真实多角度照片的 3D 点云、锚点与讲解仍待实机验收。
+
+后续真机进展：手机 V2458A 已恢复 ADB 连接，USB 8000 端口转发已建立。修复版主 APK 和测试包安装成功。继续发现并修复 3D 页内说明书导入协程同样未处理异常的问题，已重新构建并更新手机。
+
+ManualModelingDeviceTest 三项实机测试通过：真实 FileProvider PDF 经 Android PDFBox 预处理、生产 TechRouteService 与后端导入成功；图片导入返回视觉模型缺配置说明；单张图的真实重建请求返回至少四张照片的明确错误。这些是生产适配器验收，不等于完整 UI 点击流程验收。
+
+3D 相机组件测试首次因 Activity 未到前台失败；改用正常前台启动后进入组件，但未取得非黑帧。发现验收容器未使用生产页面的 fillMaxSize，已修正测试布局，等待手机对准明亮设备后重测。未据此声称真实点云或相机验收成功。
+
+新增日志：migration_preflight/manual-3d-phone-tests.log、manual-3d-phone-camera.log、manual-3d-phone-camera-retry.log、manual-3d-device-build.log。
+
+最终相机重测：修正布局的测试包上次安装被手机取消，本轮重新安装成功。使用正常前台启动后，threeDCameraComponentCapturesNonBlackFrame 在 vivo 手机上通过（18.643 秒）。照片已取回并人工查看，确有白色盒状物和背景，但有明显模糊及上下黑边。仅认定生产 3D 相机组件可取得非黑图，不认定拍摄质量达标，不认定实物三维重建成功。证据：migration_preflight/manual-3d-phone-camera-final.log、manual-3d-camera-final.jpg。
+
+后续实物验证应换用纹理明显的物体，在实际应用中完成不同视角、相邻重叠的环绕采集；不允许复制同一帧凑数量作为建模成功证据。

@@ -10,6 +10,7 @@ from .routers.reconstruction import router as reconstruction_router
 from .routers.localization import router as localization_router
 from .routers.realtime import router as realtime_router
 from .routers.agent import router as agent_router
+from .routers.auth import router as auth_router
 from .services import llm as llm_service
 from .services import agentarts
 from .services import model_runtime
@@ -20,6 +21,8 @@ from .services import storage as storage_service
 
 def create_app() -> FastAPI:
     app = FastAPI(title="TechRoute Backend")
+    from .services.access_control import AccessTokenMiddleware
+    app.add_middleware(AccessTokenMiddleware)
     if os.environ.get("TECHROUTE_LOOPBACK_ONLY") == "1":
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"], www_redirect=False)
     runtime_state.init_task_store()
@@ -36,7 +39,10 @@ def create_app() -> FastAPI:
             "status": "ok",
             "mode": mode,
             "agentarts": agentarts.status(),
-            "geometry_source": "colmap_sparse" if mode in {"full", "basic"} and reconstruction_engine.available() else "template",
+            "local_workflow": {"selected": os.environ.get("TECHROUTE_QA_PROVIDER") == "local_agents",
+                               "roles": ["Supervisor", "ManualAgent", "VisionAgent", "SafetyAgent"],
+                               "implementation": "deterministic_routing_and_validation_with_optional_llm_and_vision_tools"},
+            "geometry_source": "colmap_sparse" if mode in {"full", "basic", "api"} and reconstruction_engine.available() else "template",
             "device": str(model_runtime.device),
             "models": model_runtime.get_runtime_status(),
             "llm": {
@@ -52,6 +58,10 @@ def create_app() -> FastAPI:
     @app.get("/healthy", response_model=ApiSuccessResponse)
     def healthy():
         return _health_payload()
+
+    @app.get("/health/live", include_in_schema=False)
+    def live():
+        return {"status": "ok", "service": "lingqi", "account_login": True}
 
     @app.get("/health", response_model=ApiSuccessResponse)
     def health_alias():
@@ -94,6 +104,7 @@ def create_app() -> FastAPI:
     app.include_router(localization_router)
     app.include_router(realtime_router)
     app.include_router(agent_router)
+    app.include_router(auth_router)
     return app
 
 

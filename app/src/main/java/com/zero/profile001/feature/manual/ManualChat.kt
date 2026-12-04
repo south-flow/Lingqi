@@ -1,5 +1,7 @@
 package com.zero.profile001
 
+import com.zero.profile001.ui.theme.LingqiColors
+
 /** 手册问答子模块：管理消息结构、快捷入口与聊天气泡渲染。 */
 
 import android.Manifest
@@ -473,13 +475,13 @@ fun SmallFeatureCard(
             Box(
                 modifier = Modifier
                     .size(30.dp)
-                    .background(Color(0xFFE8F5E9), CircleShape),
+                    .background(LingqiColors.Soft, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color(0xFF4CAF50),
+                    tint = LingqiColors.Primary,
                     modifier = Modifier.size(17.dp)
                 )
             }

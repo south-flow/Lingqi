@@ -75,8 +75,8 @@ internal fun BackendSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
                     value = address,
                     onValueChange = ::changeAddress,
                     label = { Text("后端地址") },
-                    placeholder = { Text("192.168.1.10:8000") },
-                    supportingText = { Text(error ?: "可省略 http://；默认后端端口为 8000，请保留端口") },
+                    placeholder = { Text("192.168.1.10:8001") },
+                    supportingText = { Text(error ?: "可省略 http://；默认后端端口为 8001，请保留端口") },
                     isError = error != null,
                     enabled = !testing,
                     singleLine = true,
@@ -96,12 +96,12 @@ internal fun BackendSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
                 }
                 Text("快捷填写", style = MaterialTheme.typography.labelMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = { changeAddress("http://10.0.2.2:8000") }, label = { Text("Android 模拟器") }, enabled = !testing)
-                    AssistChip(onClick = { changeAddress("http://127.0.0.1:8000") }, label = { Text("USB 转发") }, enabled = !testing)
+                    AssistChip(onClick = { changeAddress("http://10.0.2.2:8001") }, label = { Text("Android 模拟器") }, enabled = !testing)
+                    AssistChip(onClick = { changeAddress("http://127.0.0.1:8001") }, label = { Text("USB 转发") }, enabled = !testing)
                     AssistChip(onClick = { changeAddress(TechRouteConfig.defaultBaseUrl) }, label = { Text("默认地址") }, enabled = !testing)
                 }
                 if (normalized?.contains("127.0.0.1") == true || normalized?.contains("localhost") == true) {
-                    Text("此地址指向手机自身。连接电脑前，请通过 USB 在电脑执行 adb reverse tcp:8000 tcp:8000。", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+                    Text("此地址指向手机自身。连接电脑前，请通过 USB 在电脑执行 adb reverse tcp:8001 tcp:8001。", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
                 }
                 Button(
                     onClick = {
@@ -137,10 +137,10 @@ internal fun BackendSettingsDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
                 TextButton(onClick = { showHelp = !showHelp }) { Text(if (showHelp) "收起连接帮助" else "不同网络怎么填？") }
                 if (showHelp) {
                     Text(
-                        "同一 Wi-Fi / 热点：填写电脑当前的 IPv4 地址和端口，例如 http://192.168.1.10:8000。电脑可用 ipconfig 查询。\n\n" +
-                            "电脑后端需监听 0.0.0.0:8000，并允许该端口的入站连接。访客 Wi-Fi 可能禁止设备互访。\n\n" +
-                            "Android 官方模拟器：使用 http://10.0.2.2:8000。\n\n" +
-                            "USB：连接并授权 USB 调试，在电脑执行 adb reverse tcp:8000 tcp:8000，再选择 USB 转发。重新连接后可能需要再次执行。\n\n" +
+                        "同一 Wi-Fi / 热点：填写电脑当前的 IPv4 地址和端口，例如 http://192.168.1.10:8001。电脑可用 ipconfig 查询。\n\n" +
+                            "电脑后端需监听 0.0.0.0:8001，并允许该端口的入站连接。访客 Wi-Fi 可能禁止设备互访。\n\n" +
+                            "Android 官方模拟器：使用 http://10.0.2.2:8001。\n\n" +
+                            "USB：连接并授权 USB 调试，在电脑执行 adb reverse tcp:8001 tcp:8001，再选择 USB 转发。重新连接后可能需要再次执行。\n\n" +
                             "不同地点 / 移动数据：填写已部署且手机可访问的 HTTPS 后端域名；局域网 IP 无法直接跨网访问。反向代理需同时支持 WebSocket，路径前缀可以保留。",
                         style = MaterialTheme.typography.bodySmall
                     )

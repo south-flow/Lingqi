@@ -4,6 +4,12 @@ package com.zero.profile001
 
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Shader
+import android.graphics.Matrix
+import android.util.Base64
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -65,6 +71,17 @@ fun Interactive3DModelCanvas(
     modifier: Modifier = Modifier
 ) {
     val asset = remember(meshAsset) { meshAsset ?: buildFallbackBoxMesh() }
+    val textureBitmaps=remember(asset) { asset.textures.orEmpty().map { texture ->
+        runCatching {
+            val bytes=Base64.decode(texture.dataUrl.substringAfter(','),Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+        }.getOrNull()
+    } }
+    val textureShaders=remember(textureBitmaps) { textureBitmaps.map { bitmap ->
+        bitmap?.let { BitmapShader(it,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP) }
+    } }
+    val texturePaint=remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    DisposableEffect(textureBitmaps) { onDispose { textureBitmaps.forEach { it?.recycle() } } }
     val infiniteTransition = rememberInfiniteTransition(label = "anchor3d_pulse")
     val pulse by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -180,16 +197,37 @@ fun Interactive3DModelCanvas(
 
                 sortedFaces.forEach { (_, pts, face) ->
                     if (pts.size >= 3) {
+                        val shader=face.textureIndex?.let { textureShaders.getOrNull(it) }
+                        val anchors=face.textureAnchors
+                        val uv=face.textureAnchorUv
+                        var textured=false
+                        if(shader!=null && anchors?.size==4 && uv?.size==4 && uv.all { it.size==2 }) {
+                            val source=uv.flatten().toFloatArray()
+                            val destination=anchors.flatMap { v ->
+                                val p=projectVec3(v,yawDeg,pitchDeg,w,h,baseScale)
+                                listOf(p.x,p.y)
+                            }.toFloatArray()
+                            val matrix=Matrix()
+                            if(matrix.setPolyToPoly(source,0,destination,0,4)) {
+                                shader.setLocalMatrix(matrix);texturePaint.shader=shader
+                                val polygon=android.graphics.Path().apply {
+                                    moveTo(pts[0].x,pts[0].y)
+                                    pts.drop(1).forEach { lineTo(it.x,it.y) };close()
+                                }
+                                drawContext.canvas.nativeCanvas.drawPath(polygon,texturePaint)
+                                textured=true
+                            }
+                        }
                         val path = Path().apply {
                             moveTo(pts[0].x, pts[0].y)
                             for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
                             close()
                         }
-                        drawPath(
+                        if(!textured) drawPath(
                             path = path,
-                            color = Color(face.r, face.g, face.b, 242)
+                            color = Color(face.r, face.g, face.b, 255)
                         )
-                        drawPath(
+                        if (face.label !in setOf("observed_surface","photo_planar_surface")) drawPath(
                             path = path,
                             color = Color(0xFF0F172A).copy(alpha = 0.35f),
                             style = Stroke(width = 1.6f)

@@ -13,7 +13,7 @@ object TechRouteConfig {
     private const val KEY_RECENT_URLS = "recent_base_urls"
     private const val KEY_SCOPED_API_KEY = "backend_api_key:"
     private const val DEFAULT_REAL_DEVICE_HOST = "127.0.0.1"
-    private const val PORT = 8000
+    private const val PORT = 8001
 
     @Volatile
     private var customBaseUrl: String = ""
@@ -62,6 +62,7 @@ object TechRouteConfig {
     fun setCustomBaseUrl(context: Context, url: String) {
         val normalized = BackendAddress.normalize(url)
         val previous = HTTP_BASE_URL
+        if (normalized != previous) AccountSession.clear()
         recentBaseUrls = (listOf(normalized, previous) + recentBaseUrls).distinct().take(5)
         customBaseUrl = normalized
         customApiKey = getApiKeyForBaseUrl(context, normalized)
@@ -76,6 +77,7 @@ object TechRouteConfig {
     fun getCustomBaseUrl(): String = customBaseUrl
 
     fun resetCustomBaseUrl(context: Context) {
+        AccountSession.clear()
         customBaseUrl = ""
         customApiKey = getApiKeyForBaseUrl(context, defaultBaseUrl)
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -95,7 +97,7 @@ object TechRouteConfig {
             .apply()
     }
 
-    fun getCustomApiKey(): String = customApiKey
+    fun getCustomApiKey(): String = AccountSession.tokenFor(HTTP_BASE_URL).ifBlank { customApiKey }
 
     fun getApiKeyForBaseUrl(context: Context, baseUrl: String): String =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

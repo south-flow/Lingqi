@@ -1,5 +1,7 @@
 package com.zero.profile001
 
+import com.zero.profile001.ui.theme.LingqiColors
+
 /** 实时指导模块：整合 Molmo2 + SAM2 跟踪链路与实时交互问答。 */
 
 import android.Manifest
@@ -537,7 +539,7 @@ fun RealtimeModeScreen(
     ManualPortraitShowcase(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF5F5F5))
+            .background(LingqiColors.Background)
             .padding(0.dp),
         onBack = onBack,
         detectedDeviceName = detectedDeviceName,
@@ -746,7 +748,7 @@ fun ScanScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF5F5F5))
+            .background(LingqiColors.Background)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -767,7 +769,7 @@ fun ScanScreen(
                 text = "扫码",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF424242),
+                color = LingqiColors.Ink,
                 modifier = Modifier
                     .weight(1f),
                 textAlign = TextAlign.Center
@@ -826,7 +828,7 @@ fun ScanScreen(
                         .padding(4.dp)
                         .border(
                             width = cornerStroke,
-                            color = Color(0xFF4CAF50),
+                            color = LingqiColors.Primary,
                             shape = RoundedCornerShape(0.dp)
                         )
                 )
@@ -837,7 +839,7 @@ fun ScanScreen(
                         .padding(4.dp)
                         .border(
                             width = cornerStroke,
-                            color = Color(0xFF4CAF50),
+                            color = LingqiColors.Primary,
                             shape = RoundedCornerShape(0.dp)
                         )
                 )
@@ -848,7 +850,7 @@ fun ScanScreen(
                         .padding(4.dp)
                         .border(
                             width = cornerStroke,
-                            color = Color(0xFF4CAF50),
+                            color = LingqiColors.Primary,
                             shape = RoundedCornerShape(0.dp)
                         )
                 )
@@ -859,7 +861,7 @@ fun ScanScreen(
                         .padding(4.dp)
                         .border(
                             width = cornerStroke,
-                            color = Color(0xFF4CAF50),
+                            color = LingqiColors.Primary,
                             shape = RoundedCornerShape(0.dp)
                         )
                 )
@@ -869,7 +871,7 @@ fun ScanScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
-                        .background(Color(0xFF4CAF50).copy(alpha = 0.9f))
+                        .background(LingqiColors.Primary.copy(alpha = 0.9f))
                         .align(Alignment.TopCenter)
                         .padding(top = max(0.dp, (frameSize * scanOffset) - 3.dp))
                 )
@@ -956,20 +958,20 @@ fun ScanScreen(
                         Icon(
                             imageVector = Icons.Default.Info,
                             contentDescription = null,
-                            tint = Color(0xFF4CAF50),
+                            tint = LingqiColors.Primary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "将二维码 / 条形码对准取景框完成扫码",
                             fontSize = 13.sp,
-                            color = Color(0xFF424242)
+                            color = LingqiColors.Ink
                         )
                     }
                     Text(
                         text = "帮助",
                         fontSize = 13.sp,
-                        color = Color(0xFF4CAF50)
+                        color = LingqiColors.Primary
                     )
                 }
             }
@@ -987,7 +989,7 @@ fun ScanScreen(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = Color(0xFF4CAF50),
+                        tint = LingqiColors.Primary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -995,7 +997,7 @@ fun ScanScreen(
                         text = "扫描说明",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF424242)
+                        color = LingqiColors.Ink
                     )
                 }
 
@@ -1035,13 +1037,13 @@ fun ScanScreen(
                         text = "扫码结果",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF424242)
+                        color = LingqiColors.Ink
                     )
                     IconButton(onClick = { resultVisible = false }) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "关闭结果",
-                            tint = Color(0xFF9E9E9E)
+                            tint = LingqiColors.Muted
                         )
                     }
                 }
@@ -1049,7 +1051,7 @@ fun ScanScreen(
                 Text(
                     text = resultText,
                     fontSize = 13.sp,
-                    color = Color(0xFF424242),
+                    color = LingqiColors.Ink,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1107,7 +1109,7 @@ fun ScanScreen(
                         },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF4CAF50),
+                            containerColor = LingqiColors.Primary,
                             contentColor = Color.White
                         ),
                         shape = RoundedCornerShape(12.dp)
@@ -1124,7 +1126,7 @@ fun ScanScreen(
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,
-                            contentColor = Color(0xFF424242)
+                            contentColor = LingqiColors.Ink
                         ),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -1147,7 +1149,7 @@ fun ScanScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFFF5F5F5))
+                                        .background(LingqiColors.Background)
                                         .clickable {
                                             resultText = item
                                             resultVisible = true
@@ -1197,7 +1199,7 @@ private fun ScanActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) Color(0xFF4CAF50) else Color(0xFF757575),
+                tint = if (active) LingqiColors.Primary else LingqiColors.Muted,
                 modifier = Modifier.size(24.dp)
             )
         }
@@ -1317,13 +1319,13 @@ private fun ScanInfoItem(title: String, desc: String) {
         Box(
             modifier = Modifier
                 .size(32.dp)
-                .background(Color(0xFF4CAF50).copy(alpha = 0.08f), CircleShape),
+                .background(LingqiColors.Primary.copy(alpha = 0.08f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.QrCodeScanner,
                 contentDescription = null,
-                tint = Color(0xFF4CAF50),
+                tint = LingqiColors.Primary,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -1333,12 +1335,12 @@ private fun ScanInfoItem(title: String, desc: String) {
                 text = title,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFF424242)
+                color = LingqiColors.Ink
             )
             Text(
                 text = desc,
                 fontSize = 11.sp,
-                color = Color(0xFF757575)
+                color = LingqiColors.Muted
             )
         }
     }
@@ -1353,358 +1355,5 @@ fun HomeScreen(
     onEnterProfile: () -> Unit,
     onEnterHistory: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFFE8F5E9),
-                        Color(0xFFFFFFFF)
-                    )
-                )
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFFE8F5E9), RoundedCornerShape(16.dp))
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "欢迎使用智能说明书助手",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFF388E3C)
-            )
-        }
-
-        
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            
-            verticalArrangement = Arrangement.spacedBy(25.dp)
-        ) {
-            
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(176.dp)
-                    .background(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color(0xFF4CAF50), Color(0xFF81C784))
-                        ),
-                        RoundedCornerShape(20.dp)
-                    )
-                    .clickable { onEnterRealtime() }
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "实时模式",
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "通过摄像头实时识别产品，\n获取智能说明书解析",
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.9f),
-                            lineHeight = 16.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Button(
-                            onClick = onEnterRealtime,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color(0xFF4CAF50)
-                            ),
-                            shape = RoundedCornerShape(50.dp),
-                            elevation = ButtonDefaults.buttonElevation(4.dp),
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .width(112.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = "立即体验",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-
-                    
-                    Box(
-                        modifier = Modifier
-                        .size(104.dp)
-                            .background(Color.White.copy(alpha = 0.2f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable._cf3717d15ec3c3fce775278ae9723aef),
-                            contentDescription = "实时模式",
-                            modifier = Modifier
-                            .size(86.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
-                }
-            }
-
-            
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(196.dp)
-                        .shadow(4.dp, RoundedCornerShape(18.dp))
-                        .background(Color.White, RoundedCornerShape(18.dp))
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                        .clickable { onEnter3D() },
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color(0xFF4CAF50).copy(alpha = 0.10f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_3d_cube),
-                            contentDescription = null,
-                            tint = Color(0xFF4CAF50),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Text(
-                        text = "3D 建模讲解",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF111827)
-                    )
-                    Text(
-                        text = "多角度采集生成三维模型，点击查看讲解。",
-                        fontSize = 11.sp,
-                        color = Color(0xFF6B7280),
-                        lineHeight = 14.sp,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(196.dp)
-                        .shadow(4.dp, RoundedCornerShape(18.dp))
-                        .background(Color.White, RoundedCornerShape(18.dp))
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                        .clickable { onEnterManual() },
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color(0xFF4CAF50).copy(alpha = 0.10f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_file_alt),
-                            contentDescription = null,
-                            tint = Color(0xFF4CAF50),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Text(
-                        text = "说明书解析与导入",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF111827)
-                    )
-                    Text(
-                        text = "拍照/导入说明书或包装，自动解析并保存。",
-                        fontSize = 11.sp,
-                        color = Color(0xFF6B7280),
-                        lineHeight = 14.sp,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(176.dp)
-                        .background(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(Color(0xFF4CAF50), Color(0xFF81C784))
-                            ),
-                            RoundedCornerShape(20.dp)
-                        )
-                        .padding(16.dp)
-                        .clickable { onEnterHistory() }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "历史记录",
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "查看扫码与解析历史记录，\n追溯过往识别内容",
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.9f),
-                                lineHeight = 16.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Button(
-                                onClick = { onEnterHistory() },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White,
-                                    contentColor = Color(0xFF4CAF50)
-                                ),
-                                shape = RoundedCornerShape(50.dp),
-                                elevation = ButtonDefaults.buttonElevation(4.dp),
-                                modifier = Modifier
-                                    .padding(top = 2.dp)
-                                    .width(112.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = "查看记录",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-
-                        
-                        Box(
-                            modifier = Modifier
-                                .size(104.dp)
-                                .background(Color.White.copy(alpha = 0.2f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.History,
-                                contentDescription = "历史记录",
-                                modifier = Modifier.size(48.dp),
-                                tint = Color.White
-                            )
-                        }
-                    }
-                }
-
-                
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White)
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "最近解析",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF424242)
-                        )
-                        Text(
-                            text = "点击上方卡片查看全部",
-                            fontSize = 11.sp,
-                            color = Color(0xFF9E9E9E)
-                        )
-                    }
-                    val context = LocalContext.current
-                    val store = remember(context) { LocalAppStore(context) }
-                    val recent = remember { store.getHistory().take(8) }
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (recent.isEmpty()) {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFFF3F4F6))
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = "暂无解析记录",
-                                        fontSize = 12.sp,
-                                        color = Color(0xFF6B7280)
-                                    )
-                                }
-                            }
-                        } else {
-                            items(recent) { r ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFFE8F5E9))
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = "${r.title} · ${r.timeText}",
-                                        fontSize = 12.sp,
-                                        color = Color(0xFF388E3C),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-        }
-    }
+    com.zero.profile001.ui.home.HomeDashboard(onEnterManual, onEnterRealtime, onEnter3D, onEnterCommunity, onEnterProfile, onEnterHistory)
 }
-
